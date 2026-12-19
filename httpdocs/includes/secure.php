@@ -208,24 +208,6 @@ function op_status_class($count, $target): string
 }
 
 /**
- * Liefert den niedrigeren (kritischeren) von zwei Ampel-Statuswerten.
- * Priorität: status-red > status-orange > status-yellow > status-green.
- */
-function op_status_worst(string $current, string $candidate): string
-{
-    if ($current === '') {
-        return $candidate;
-    }
-    $priority = [
-        'status-green' => 1,
-        'status-yellow' => 2,
-        'status-orange' => 3,
-        'status-red' => 4,
-    ];
-    return (($priority[$candidate] ?? 0) > ($priority[$current] ?? 0)) ? $candidate : $current;
-}
-
-/**
  * Liefert die CSS-Klasse für eine OP-Region (1..15).
  */
 function op_region_class($regionId): string

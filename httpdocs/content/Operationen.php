@@ -160,7 +160,6 @@ if (secure_lesen('ok')) {
         }
 
         $sums = [];
-        $statuses = [];
         $valSql = "SELECT ao.idAssistent,
                           o.idregion,
                           o.idoperation,
@@ -182,15 +181,11 @@ if (secure_lesen('ok')) {
                 $aid = (int)$vr['idAssistent'];
                 $rid = (int)$vr['idregion'];
                 $cnt = (int)($vr['count'] ?? 0);
-                $fa = (int)($vr['countFA'] ?? 0);
 
                 if (!isset($sums[$aid][$rid])) {
                     $sums[$aid][$rid] = 0;
                 }
                 $sums[$aid][$rid] += $cnt;
-
-                $opStatus = op_status_class($cnt, $fa);
-                $statuses[$aid][$rid] = op_status_worst($statuses[$aid][$rid] ?? '', $opStatus);
             }
         }
 
@@ -286,10 +281,13 @@ if (secure_lesen('ok')) {
 
                         <?php foreach ($regions as $reg) :
                             $rid = (int)$reg['idregion'];
+                            $regSoll = (int)($reg['countFA'] ?? 0);
                             $val = (int)($sums[$assId][$rid] ?? 0);
-                            $statusCls = $statuses[$assId][$rid] ?? 'status-red';
+                            $statusCls = op_status_class($val, $regSoll);
+                            $pct = ($regSoll > 0) ? (int)round(($val / $regSoll) * 100) : 100;
                             ?>
-                            <td class="<?php echo e($statusCls); ?>"><?php echo $val; ?></td>
+                            <td class="<?php echo e($statusCls); ?>"
+                                title="<?php echo e($val . ' / ' . $regSoll . ' (' . $pct . ' %)'); ?>"><?php echo $val; ?></td>
                         <?php endforeach; ?>
 
                         <td><?php echo e($doc['aktualisiert_fmt'] ?? ''); ?></td>
