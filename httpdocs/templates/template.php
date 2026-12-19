@@ -39,7 +39,7 @@ declare(strict_types=1);
                         <a class="nav-link" href="index.php?cont=Fortbildungen">FORTBILDUNGEN</a>
                     </li>
                     <li class="nav-item <?php echo e($active['o']); ?>">
-                        <a class="nav-link" href="index.php?cont=Operationen">OPERATIONEN</a>
+                        <a class="nav-link" href="index.php?cont=Operationen"><?php echo e(function_exists('mb_strtoupper') ? mb_strtoupper($katalogLabel, 'UTF-8') : strtoupper($katalogLabel)); ?></a>
                     </li>
                     <li class="nav-item <?php echo e($active['a']); ?>">
                         <a class="nav-link" href="index.php?cont=Auswahl">ÜBERSICHT</a>

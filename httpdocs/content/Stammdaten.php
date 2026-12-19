@@ -6,6 +6,7 @@ require_once __DIR__ . '/../includes/secure.php';
 if (secure_lesen('ok')) {
     require_once __DIR__ . '/../includes/db_daten.php';
     $mysqli = opk_db();
+    $fachId = opk_fachbereich_id();
 
     if (isset($_GET['loeschen'])) {
         /* +++++ Stammdaten löschen ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++ */
@@ -18,6 +19,18 @@ if (secure_lesen('ok')) {
             }
 
             $aid = (int)$_GET['id'];
+            $belongs = false;
+            if ($chk = $mysqli->prepare('SELECT iduser FROM users WHERE iduser = ? AND idFachbereich = ? LIMIT 1')) {
+                $chk->bind_param('ii', $aid, $fachId);
+                $chk->execute();
+                $chkRows = opk_stmt_fetch_all($chk);
+                $chk->close();
+                $belongs = !empty($chkRows);
+            }
+            if (!$belongs) {
+                redirect_to($extra);
+            }
+
             $mysqli->begin_transaction();
             try {
                 foreach ([
@@ -65,8 +78,8 @@ if (secure_lesen('ok')) {
 
                     $mysqli->begin_transaction();
                     try {
-                        if ($stmtUser = $mysqli->prepare('UPDATE users SET name = ?, email = ?, klinik = ? WHERE idUser = ?')) {
-                            $stmtUser->bind_param('sssi', $name, $email, $klinik, $id);
+                        if ($stmtUser = $mysqli->prepare('UPDATE users SET name = ?, email = ?, klinik = ? WHERE idUser = ? AND idFachbereich = ?')) {
+                            $stmtUser->bind_param('sssii', $name, $email, $klinik, $id, $fachId);
                             $stmtUser->execute();
                             $stmtUser->close();
                         }
@@ -78,11 +91,11 @@ if (secure_lesen('ok')) {
                         }
 
                         $rotRows = [];
-                        if ($rotRes = $mysqli->query('SELECT idRotation, kurz FROM rotations')) {
-                            while ($r = $rotRes->fetch_assoc()) {
-                                $rotRows[] = $r;
-                            }
-                            $rotRes->free();
+                        if ($rotRes = $mysqli->prepare('SELECT idRotation, kurz FROM rotations WHERE idFachbereich = ?')) {
+                            $rotRes->bind_param('i', $fachId);
+                            $rotRes->execute();
+                            $rotRows = opk_stmt_fetch_all($rotRes);
+                            $rotRes->close();
                         }
 
                         if ($stmtRot = $mysqli->prepare('UPDATE ass_rot SET datum = ? WHERE idAssistent = ? AND idRotation = ?')) {
@@ -116,10 +129,10 @@ if (secure_lesen('ok')) {
                  INNER JOIN users u ON a.idAssistent = u.idUser
                  LEFT JOIN ass_rot ar ON a.idAssistent = ar.idAssistent
                  LEFT JOIN rotations r ON r.idRotation = ar.idRotation
-                 WHERE a.idAssistent = ?
+                 WHERE a.idAssistent = ? AND u.idFachbereich = ?
                  ORDER BY r.idRotation'
             )) {
-                $stmt->bind_param('i', $id);
+                $stmt->bind_param('ii', $id, $fachId);
                 $stmt->execute();
                 $rows = opk_stmt_fetch_all($stmt);
                 $stmt->close();
@@ -230,12 +243,12 @@ if (secure_lesen('ok')) {
                     $mysqli->begin_transaction();
                     try {
                         $stmt = $mysqli->prepare(
-                            'INSERT INTO users (name, vorname, kurz, email, klinik, idGroup) VALUES (?, ?, ?, ?, ?, ?)'
+                            'INSERT INTO users (name, vorname, kurz, email, klinik, idGroup, idFachbereich) VALUES (?, ?, ?, ?, ?, ?, ?)'
                         );
                         if (!$stmt) {
                             throw new RuntimeException('Insert users fehlgeschlagen.');
                         }
-                        $stmt->bind_param('sssssi', $name, $vorname, $kurz, $email, $klinik, $gruppe);
+                        $stmt->bind_param('sssssii', $name, $vorname, $kurz, $email, $klinik, $gruppe, $fachId);
                         $stmt->execute();
                         $idmax = (int)$mysqli->insert_id;
                         $stmt->close();
@@ -250,37 +263,54 @@ if (secure_lesen('ok')) {
                         $inserta->execute();
                         $inserta->close();
 
-                        if (($rotRes = $mysqli->query('SELECT idRotation FROM rotations'))
-                            && ($insertr = $mysqli->prepare('INSERT INTO ass_rot (idAssistent, idRotation, datum) VALUES (?, ?, NULL)'))) {
-                            while ($r = $rotRes->fetch_assoc()) {
-                                $idRot = (int)$r['idRotation'];
-                                $insertr->bind_param('ii', $idmax, $idRot);
-                                $insertr->execute();
+                        if ($rotSel = $mysqli->prepare('SELECT idRotation FROM rotations WHERE idFachbereich = ?')) {
+                            $rotSel->bind_param('i', $fachId);
+                            $rotSel->execute();
+                            $rotRows = opk_stmt_fetch_all($rotSel);
+                            $rotSel->close();
+                            if (!empty($rotRows) && ($insertr = $mysqli->prepare('INSERT INTO ass_rot (idAssistent, idRotation, datum) VALUES (?, ?, NULL)'))) {
+                                foreach ($rotRows as $r) {
+                                    $idRot = (int)$r['idRotation'];
+                                    $insertr->bind_param('ii', $idmax, $idRot);
+                                    $insertr->execute();
+                                }
+                                $insertr->close();
                             }
-                            $insertr->close();
-                            $rotRes->free();
                         }
 
-                        if (($fortRes = $mysqli->query('SELECT idfortbildung FROM fortbildung'))
-                            && ($insertf = $mysqli->prepare('INSERT INTO ass_fort (idAssistent, idFortbildung, datum) VALUES (?, ?, NULL)'))) {
-                            while ($f = $fortRes->fetch_assoc()) {
-                                $idFort = (int)$f['idfortbildung'];
-                                $insertf->bind_param('ii', $idmax, $idFort);
-                                $insertf->execute();
+                        if ($fortSel = $mysqli->prepare('SELECT idfortbildung FROM fortbildung WHERE idFachbereich = ?')) {
+                            $fortSel->bind_param('i', $fachId);
+                            $fortSel->execute();
+                            $fortRows = opk_stmt_fetch_all($fortSel);
+                            $fortSel->close();
+                            if (!empty($fortRows) && ($insertf = $mysqli->prepare('INSERT INTO ass_fort (idAssistent, idFortbildung, datum) VALUES (?, ?, NULL)'))) {
+                                foreach ($fortRows as $f) {
+                                    $idFort = (int)$f['idfortbildung'];
+                                    $insertf->bind_param('ii', $idmax, $idFort);
+                                    $insertf->execute();
+                                }
+                                $insertf->close();
                             }
-                            $insertf->close();
-                            $fortRes->free();
                         }
 
-                        if (($opRes = $mysqli->query('SELECT idOperation FROM operations'))
-                            && ($inserto = $mysqli->prepare('INSERT INTO ass_op (idAssistent, idOperation, count) VALUES (?, ?, 0)'))) {
-                            while ($o = $opRes->fetch_assoc()) {
-                                $idOp = (int)$o['idOperation'];
-                                $inserto->bind_param('ii', $idmax, $idOp);
-                                $inserto->execute();
+                        if ($opSel = $mysqli->prepare(
+                            'SELECT o.idOperation
+                             FROM operations o
+                             INNER JOIN regions r ON o.idregion = r.idregion
+                             WHERE r.idFachbereich = ?'
+                        )) {
+                            $opSel->bind_param('i', $fachId);
+                            $opSel->execute();
+                            $opRows = opk_stmt_fetch_all($opSel);
+                            $opSel->close();
+                            if (!empty($opRows) && ($inserto = $mysqli->prepare('INSERT INTO ass_op (idAssistent, idOperation, count) VALUES (?, ?, 0)'))) {
+                                foreach ($opRows as $o) {
+                                    $idOp = (int)$o['idOperation'];
+                                    $inserto->bind_param('ii', $idmax, $idOp);
+                                    $inserto->execute();
+                                }
+                                $inserto->close();
                             }
-                            $inserto->close();
-                            $opRes->free();
                         }
 
                         $mysqli->commit();
@@ -366,20 +396,23 @@ if (secure_lesen('ok')) {
 
         $rotations = [];
         $allowedColumns = ['Name', 'Vorname', 'Beginn', 'Jahr', 'email', 'Klinik', 'Facharzt', 'aktualisiert'];
-        if ($rotRes = $mysqli->query(
+        if ($rotStmt = $mysqli->prepare(
             'SELECT idRotation, bezeichnung, kurz
              FROM rotations
-             WHERE topten = 1
+             WHERE topten = 1 AND idFachbereich = ?
              ORDER BY idRotation'
         )) {
-            while ($rc = $rotRes->fetch_assoc()) {
+            $rotStmt->bind_param('i', $fachId);
+            $rotStmt->execute();
+            $rotRows = opk_stmt_fetch_all($rotStmt);
+            $rotStmt->close();
+            foreach ($rotRows as $rc) {
                 $rc['idRotation'] = (int)$rc['idRotation'];
                 $rotations[] = $rc;
                 if (!empty($rc['kurz'])) {
                     $allowedColumns[] = (string)$rc['kurz'];
                 }
             }
-            $rotRes->free();
         }
 
         $sortInfo = opk_get_sort($allowedColumns, 'Name');
@@ -403,11 +436,12 @@ if (secure_lesen('ok')) {
                    FROM assistents a
                    INNER JOIN users u ON a.idAssistent = u.idUser
                    LEFT JOIN ass_rot ar ON a.idAssistent = ar.idAssistent
-                   WHERE 1=1 {$login}
+                   WHERE u.idFachbereich = ? {$login}
                    GROUP BY a.idAssistent, u.name, u.vorname, a.beginn, u.email, u.klinik, a.facharzt
                    ORDER BY u.name ASC";
 
         if ($docStmt = $mysqli->prepare($docSql)) {
+            $docStmt->bind_param('i', $fachId);
             $docStmt->execute();
             $doctors = opk_stmt_fetch_all($docStmt);
             $docStmt->close();
@@ -421,9 +455,10 @@ if (secure_lesen('ok')) {
                    FROM ass_rot ar
                    INNER JOIN rotations r ON r.idRotation = ar.idRotation
                    INNER JOIN users u ON ar.idAssistent = u.idUser
-                   WHERE r.topten = 1 {$login}";
+                   WHERE r.topten = 1 AND r.idFachbereich = ? AND u.idFachbereich = ? {$login}";
 
         if ($valStmt = $mysqli->prepare($valSql)) {
+            $valStmt->bind_param('ii', $fachId, $fachId);
             $valStmt->execute();
             $valRows = opk_stmt_fetch_all($valStmt);
             $valStmt->close();

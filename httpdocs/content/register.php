@@ -21,10 +21,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['name'])) {
             $errorMsg = 'Bitte alle Pflichtfelder ausfüllen.';
         } else {
             $mysqli = opk_db();
-            // Prüfen, ob Kürzel bereits vergeben ist
+            $slug = ($member === '_ach') ? 'ach' : (($member === '_anae') ? 'anae' : 'uch');
+            $fb = opk_fachbereich_by_slug($mysqli, $slug);
+            $fachId = (int)$fb['idFachbereich'];
+
+            // Prüfen, ob Kürzel im gewählten Fachbereich bereits vergeben ist
             $exists = false;
-            if ($checkStmt = $mysqli->prepare('SELECT idUser FROM users WHERE kurz = ? LIMIT 1')) {
-                $checkStmt->bind_param('s', $kurz);
+            if ($checkStmt = $mysqli->prepare('SELECT idUser FROM users WHERE kurz = ? AND idFachbereich = ? LIMIT 1')) {
+                $checkStmt->bind_param('si', $kurz, $fachId);
                 $checkStmt->execute();
                 $rows = opk_stmt_fetch_all($checkStmt);
                 $checkStmt->close();
@@ -36,11 +40,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['name'])) {
             } else {
                 $mysqli->begin_transaction();
                 try {
-                    $stmt = $mysqli->prepare('INSERT INTO users (name, kurz, idGroup) VALUES (?, ?, ?)');
+                    $stmt = $mysqli->prepare('INSERT INTO users (name, kurz, idGroup, idFachbereich) VALUES (?, ?, ?, ?)');
                     if (!$stmt) {
                         throw new RuntimeException('Insert users fehlgeschlagen.');
                     }
-                    $stmt->bind_param('ssi', $name, $kurz, $gruppe);
+                    $stmt->bind_param('ssii', $name, $kurz, $gruppe, $fachId);
                     $stmt->execute();
                     $idmax = (int)$mysqli->insert_id;
                     $stmt->close();
@@ -53,40 +57,57 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['name'])) {
                     $inserta->execute();
                     $inserta->close();
 
-                    // Initiale Rotationen anlegen
-                    $rotRes = $mysqli->query('SELECT idRotation FROM rotations');
-                    if ($rotRes && ($insertr = $mysqli->prepare('INSERT INTO ass_rot (idAssistent, idRotation, datum) VALUES (?, ?, NULL)'))) {
-                        while ($rotRow = $rotRes->fetch_assoc()) {
-                            $idRot = (int)$rotRow['idRotation'];
-                            $insertr->bind_param('ii', $idmax, $idRot);
-                            $insertr->execute();
+                    // Initiale Rotationen für diesen Fachbereich anlegen
+                    if (($rotSel = $mysqli->prepare('SELECT idRotation FROM rotations WHERE idFachbereich = ?'))) {
+                        $rotSel->bind_param('i', $fachId);
+                        $rotSel->execute();
+                        $rotRows = opk_stmt_fetch_all($rotSel);
+                        $rotSel->close();
+                        if (!empty($rotRows) && ($insertr = $mysqli->prepare('INSERT INTO ass_rot (idAssistent, idRotation, datum) VALUES (?, ?, NULL)'))) {
+                            foreach ($rotRows as $rotRow) {
+                                $idRot = (int)$rotRow['idRotation'];
+                                $insertr->bind_param('ii', $idmax, $idRot);
+                                $insertr->execute();
+                            }
+                            $insertr->close();
                         }
-                        $insertr->close();
-                        $rotRes->free();
                     }
 
-                    // Initiale Fortbildungen anlegen
-                    $fortRes = $mysqli->query('SELECT idfortbildung FROM fortbildung');
-                    if ($fortRes && ($insertf = $mysqli->prepare('INSERT INTO ass_fort (idAssistent, idFortbildung, datum) VALUES (?, ?, NULL)'))) {
-                        while ($fortRow = $fortRes->fetch_assoc()) {
-                            $idFort = (int)$fortRow['idfortbildung'];
-                            $insertf->bind_param('ii', $idmax, $idFort);
-                            $insertf->execute();
+                    // Initiale Fortbildungen für diesen Fachbereich anlegen
+                    if (($fortSel = $mysqli->prepare('SELECT idfortbildung FROM fortbildung WHERE idFachbereich = ?'))) {
+                        $fortSel->bind_param('i', $fachId);
+                        $fortSel->execute();
+                        $fortRows = opk_stmt_fetch_all($fortSel);
+                        $fortSel->close();
+                        if (!empty($fortRows) && ($insertf = $mysqli->prepare('INSERT INTO ass_fort (idAssistent, idFortbildung, datum) VALUES (?, ?, NULL)'))) {
+                            foreach ($fortRows as $fortRow) {
+                                $idFort = (int)$fortRow['idfortbildung'];
+                                $insertf->bind_param('ii', $idmax, $idFort);
+                                $insertf->execute();
+                            }
+                            $insertf->close();
                         }
-                        $insertf->close();
-                        $fortRes->free();
                     }
 
-                    // Initiale Operationen anlegen
-                    $opRes = $mysqli->query('SELECT idOperation FROM operations');
-                    if ($opRes && ($inserto = $mysqli->prepare('INSERT INTO ass_op (idAssistent, idOperation, count) VALUES (?, ?, 0)'))) {
-                        while ($opRow = $opRes->fetch_assoc()) {
-                            $idOp = (int)$opRow['idOperation'];
-                            $inserto->bind_param('ii', $idmax, $idOp);
-                            $inserto->execute();
+                    // Initiale Verfahren/Operationen für diesen Fachbereich anlegen
+                    if (($opSel = $mysqli->prepare(
+                        'SELECT o.idOperation
+                         FROM operations o
+                         INNER JOIN regions r ON o.idregion = r.idregion
+                         WHERE r.idFachbereich = ?'
+                    ))) {
+                        $opSel->bind_param('i', $fachId);
+                        $opSel->execute();
+                        $opRows = opk_stmt_fetch_all($opSel);
+                        $opSel->close();
+                        if (!empty($opRows) && ($inserto = $mysqli->prepare('INSERT INTO ass_op (idAssistent, idOperation, count) VALUES (?, ?, 0)'))) {
+                            foreach ($opRows as $opRow) {
+                                $idOp = (int)$opRow['idOperation'];
+                                $inserto->bind_param('ii', $idmax, $idOp);
+                                $inserto->execute();
+                            }
+                            $inserto->close();
                         }
-                        $inserto->close();
-                        $opRes->free();
                     }
 
                     $mysqli->commit();

@@ -6,6 +6,7 @@ require_once __DIR__ . '/../includes/secure.php';
 if (secure_lesen('ok')) {
     require_once __DIR__ . '/../includes/db_daten.php';
     $mysqli = opk_db();
+    $fachId = opk_fachbereich_id();
 
     if (empty($_POST['id']) && !isset($_GET['id'])) {
         $login = secure_data();
@@ -14,9 +15,10 @@ if (secure_lesen('ok')) {
             "SELECT a.idassistent, u.name
              FROM assistents a
              INNER JOIN users u ON a.idAssistent = u.idUser
-             WHERE 1=1 {$login}
+             WHERE u.idFachbereich = ? {$login}
              ORDER BY u.name"
         )) {
+            $stm->bind_param('i', $fachId);
             $stm->execute();
             $rows = opk_stmt_fetch_all($stm);
             $stm->close();
@@ -54,17 +56,20 @@ if (secure_lesen('ok')) {
 
             /* +++++ Rotationen (deterministisches PHP-Pivoting) ++++++++++++++++++++++++++++++++++++ */
             $rotations = [];
-            if ($rotRes = $mysqli->query(
+            if ($rotStmt = $mysqli->prepare(
                 'SELECT idRotation, bezeichnung, kurz
                  FROM rotations
-                 WHERE topten = 1
+                 WHERE topten = 1 AND idFachbereich = ?
                  ORDER BY idRotation'
             )) {
-                while ($rc = $rotRes->fetch_assoc()) {
+                $rotStmt->bind_param('i', $fachId);
+                $rotStmt->execute();
+                $rotRows = opk_stmt_fetch_all($rotStmt);
+                $rotStmt->close();
+                foreach ($rotRows as $rc) {
                     $rc['idRotation'] = (int)$rc['idRotation'];
                     $rotations[] = $rc;
                 }
-                $rotRes->free();
             }
 
             $docInfo = null;
@@ -77,10 +82,10 @@ if (secure_lesen('ok')) {
                  FROM assistents a
                  INNER JOIN users u ON a.idAssistent = u.idUser
                  LEFT JOIN ass_rot ar ON a.idAssistent = ar.idAssistent
-                 WHERE a.idAssistent = ?
+                 WHERE a.idAssistent = ? AND u.idFachbereich = ?
                  GROUP BY a.idAssistent, u.name, a.beginn, a.facharzt"
             )) {
-                $docStmt->bind_param('i', $id);
+                $docStmt->bind_param('ii', $id, $fachId);
                 $docStmt->execute();
                 $docRows = opk_stmt_fetch_all($docStmt);
                 $docStmt->close();
@@ -94,9 +99,9 @@ if (secure_lesen('ok')) {
                 "SELECT ar.idRotation, DATE_FORMAT(ar.datum, '%Y-%b') AS datum_fmt
                  FROM ass_rot ar
                  INNER JOIN rotations r ON r.idRotation = ar.idRotation
-                 WHERE ar.idAssistent = ? AND r.topten = 1"
+                 WHERE ar.idAssistent = ? AND r.topten = 1 AND r.idFachbereich = ?"
             )) {
-                $rdStmt->bind_param('i', $id);
+                $rdStmt->bind_param('ii', $id, $fachId);
                 $rdStmt->execute();
                 $rdRows = opk_stmt_fetch_all($rdStmt);
                 $rdStmt->close();
@@ -130,6 +135,7 @@ if (secure_lesen('ok')) {
             function content_fort(): void
             {
                 $mysqli = opk_db();
+    $fachId = opk_fachbereich_id();
                 $id = (isset($_GET['id']) && is_numeric($_GET['id']))
                     ? (int)$_GET['id']
                     : (int)($_POST['id'] ?? 0);
@@ -138,12 +144,13 @@ if (secure_lesen('ok')) {
                     "SELECT f.facharztkatalog AS Bezeichnung,
                             DATE_FORMAT(af.datum, '%Y-%b') AS Datum
                      FROM assistents a
+                     INNER JOIN users u ON a.idAssistent = u.idUser
                      INNER JOIN ass_fort af ON a.idAssistent = af.idAssistent
                      INNER JOIN fortbildung f ON f.idFortbildung = af.idFortbildung
-                     WHERE a.idAssistent = ?
+                     WHERE a.idAssistent = ? AND u.idFachbereich = ? AND f.idFachbereich = ?
                      ORDER BY f.idFortbildung"
                 )) {
-                    $stmt->bind_param('i', $id);
+                    $stmt->bind_param('iii', $id, $fachId, $fachId);
                     $stmt->execute();
                     $data = opk_stmt_fetch_columns($stmt);
                     $stmt->close();
@@ -172,6 +179,7 @@ if (secure_lesen('ok')) {
             function content_op(): void
             {
                 $mysqli = opk_db();
+    $fachId = opk_fachbereich_id();
                 require_once __DIR__ . '/../includes/sort.php';
 
                 $id = (isset($_GET['id']) && is_numeric($_GET['id']))
@@ -189,14 +197,15 @@ if (secure_lesen('ok')) {
                                o.countFa AS Facharzt,
                                DATE_FORMAT(ao.timestamp, '%Y-%b-%d') AS aktualisiert
                         FROM assistents a
+                        INNER JOIN users u ON a.idAssistent = u.idUser
                         INNER JOIN ass_op ao ON a.idAssistent = ao.idAssistent
                         INNER JOIN operations o ON o.idOperation = ao.idOperation
                         INNER JOIN regions r ON o.idRegion = r.idRegion
-                        WHERE a.idAssistent = ?
+                        WHERE a.idAssistent = ? AND u.idFachbereich = ? AND r.idFachbereich = ?
                         ORDER BY {$sortInfo['sql_column']} {$sortInfo['current_dir']}";
 
                 if ($stmt = $mysqli->prepare($sql)) {
-                    $stmt->bind_param('i', $id);
+                    $stmt->bind_param('iii', $id, $fachId, $fachId);
                     $stmt->execute();
                     $data = opk_stmt_fetch_columns($stmt);
                     $stmt->close();

@@ -81,12 +81,68 @@ if (!isset($_SESSION['fach'])) {
                 $_SESSION['jumbo'] = 'Visceralchirurgie';
                 break;
 
+            case 'login_anae':
+                $_SESSION['member'] = '_anae';
+                $_SESSION['jumbo'] = 'Demo – Anästhesiologie';
+                break;
+
             default:
                 $_SESSION['member'] = $_SESSION['member'] ?? '';
                 $_SESSION['jumbo'] = $_SESSION['jumbo'] ?? 'Demo - Orthopädie / Unfallchirurgie';
                 break;
         }
     }
+}
+
+/**
+ * Liefert die aktive Fachbereichs-ID aus der Session (Fallback: 1 = Ortho/UCH).
+ */
+function opk_fachbereich_id(): int
+{
+    $id = (int)($_SESSION['idFachbereich'] ?? 1);
+    return $id >= 1 ? $id : 1;
+}
+
+/**
+ * Lädt Metadaten eines Fachbereichs anhand seines Slugs aus der DB (mit sicherem Fallback).
+ *
+ * @return array<string, mixed>
+ */
+function opk_fachbereich_by_slug(mysqli $mysqli, string $slug): array
+{
+    $fallback = [
+        'idFachbereich' => ($slug === 'anae') ? 3 : (($slug === 'ach') ? 2 : 1),
+        'slug' => $slug,
+        'bezeichnung' => ($slug === 'anae')
+            ? 'Anästhesiologie'
+            : (($slug === 'ach') ? 'Visceralchirurgie' : 'Orthopädie / Unfallchirurgie'),
+        'katalog_label' => ($slug === 'anae') ? 'Verfahren' : 'Operationen',
+        'region_label' => ($slug === 'anae') ? 'Katalog-Bereiche' : 'OP-Regionen',
+    ];
+
+    if ($stmt = $mysqli->prepare(
+        'SELECT idFachbereich, slug, bezeichnung, katalog_label, region_label
+         FROM fachbereiche
+         WHERE slug = ? AND aktiv = 1
+         LIMIT 1'
+    )) {
+        $stmt->bind_param('s', $slug);
+        $stmt->execute();
+        $rows = opk_stmt_fetch_all($stmt);
+        $stmt->close();
+        if (!empty($rows)) {
+            $row = $rows[0];
+            return [
+                'idFachbereich' => (int)$row['idFachbereich'],
+                'slug' => (string)$row['slug'],
+                'bezeichnung' => (string)$row['bezeichnung'],
+                'katalog_label' => (string)$row['katalog_label'],
+                'region_label' => (string)$row['region_label'],
+            ];
+        }
+    }
+
+    return $fallback;
 }
 
 /**

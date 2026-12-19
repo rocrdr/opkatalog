@@ -6,6 +6,7 @@ require_once __DIR__ . '/../includes/secure.php';
 if (secure_lesen('ok')) {
     require_once __DIR__ . '/../includes/db_daten.php';
     $mysqli = opk_db();
+    $fachId = opk_fachbereich_id();
 
     if (isset($_GET['bearbeiten'])) {
         if (!isset($_GET['id']) || !is_numeric($_GET['id'])) {
@@ -21,11 +22,16 @@ if (secure_lesen('ok')) {
                 } else {
                     $id = (int)($_POST['id'] ?? 0);
                     $opRows = [];
-                    if ($res = $mysqli->query('SELECT idOperation, kurz FROM operations')) {
-                        while ($r = $res->fetch_assoc()) {
-                            $opRows[] = $r;
-                        }
-                        $res->free();
+                    if ($res = $mysqli->prepare(
+                        'SELECT o.idOperation, o.kurz
+                         FROM operations o
+                         INNER JOIN regions r ON o.idRegion = r.idRegion
+                         WHERE r.idFachbereich = ?'
+                    )) {
+                        $res->bind_param('i', $fachId);
+                        $res->execute();
+                        $opRows = opk_stmt_fetch_all($res);
+                        $res->close();
                     }
 
                     if ($stmt = $mysqli->prepare('UPDATE ass_op SET count = ? WHERE idAssistent = ? AND idOperation = ?')) {
@@ -51,10 +57,10 @@ if (secure_lesen('ok')) {
                  INNER JOIN ass_op ao ON a.idAssistent = ao.idAssistent
                  INNER JOIN operations o ON o.idOperation = ao.idOperation
                  INNER JOIN regions r ON o.idRegion = r.idRegion
-                 WHERE a.idassistent = ?
+                 WHERE a.idassistent = ? AND u.idFachbereich = ?
                  ORDER BY r.idRegion, o.idOperation'
             )) {
-                $stmt->bind_param('i', $id);
+                $stmt->bind_param('ii', $id, $fachId);
                 $stmt->execute();
                 $rows = opk_stmt_fetch_all($stmt);
                 $stmt->close();
@@ -88,7 +94,7 @@ if (secure_lesen('ok')) {
                                 </label>
                                 <input id="op-<?php echo $idx; ?>" class="form-control" type="number"
                                        name="<?php echo e($row['kurz']); ?>"
-                                       min="0" max="999" value="<?php echo e($row['count']); ?>">
+                                       min="0" max="9999" value="<?php echo e($row['count']); ?>">
                             </div>
                         <?php endforeach; ?>
 
@@ -109,13 +115,17 @@ if (secure_lesen('ok')) {
 
         $regions = [];
         $allowedColumns = ['Name', 'Jahr', 'aktualisiert'];
-        if ($regRes = $mysqli->query(
+        if ($regStmt = $mysqli->prepare(
             'SELECT idregion, bezeichnung, kurz, countFA
              FROM regions
-             WHERE topten = 1
+             WHERE topten = 1 AND idFachbereich = ?
              ORDER BY idregion'
         )) {
-            while ($rc = $regRes->fetch_assoc()) {
+            $regStmt->bind_param('i', $fachId);
+            $regStmt->execute();
+            $regRows = opk_stmt_fetch_all($regStmt);
+            $regStmt->close();
+            foreach ($regRows as $rc) {
                 $rc['idregion'] = (int)$rc['idregion'];
                 $rc['countFA'] = (int)($rc['countFA'] ?? 0);
                 $regions[] = $rc;
@@ -123,7 +133,6 @@ if (secure_lesen('ok')) {
                     $allowedColumns[] = (string)$rc['kurz'];
                 }
             }
-            $regRes->free();
         }
 
         $sortInfo = opk_get_sort($allowedColumns, 'Name');
@@ -139,11 +148,12 @@ if (secure_lesen('ok')) {
                    FROM assistents a
                    INNER JOIN users u ON a.idAssistent = u.iduser
                    LEFT JOIN ass_op ao ON a.idAssistent = ao.idAssistent
-                   WHERE 1=1 {$login}
+                   WHERE u.idFachbereich = ? {$login}
                    GROUP BY a.idassistent, u.name, a.beginn
                    ORDER BY u.name ASC";
 
         if ($docStmt = $mysqli->prepare($docSql)) {
+            $docStmt->bind_param('i', $fachId);
             $docStmt->execute();
             $doctors = opk_stmt_fetch_all($docStmt);
             $docStmt->close();
@@ -160,9 +170,10 @@ if (secure_lesen('ok')) {
                    INNER JOIN operations o ON o.idoperation = ao.idoperation
                    INNER JOIN regions r ON r.idregion = o.idregion
                    INNER JOIN users u ON ao.idAssistent = u.iduser
-                   WHERE r.topten = 1 {$login}";
+                   WHERE r.topten = 1 AND r.idFachbereich = ? AND u.idFachbereich = ? {$login}";
 
         if ($valStmt = $mysqli->prepare($valSql)) {
+            $valStmt->bind_param('ii', $fachId, $fachId);
             $valStmt->execute();
             $valRows = opk_stmt_fetch_all($valStmt);
             $valStmt->close();

@@ -9,6 +9,7 @@ if (secure_lesen('ok')) {
     function content_stamm(): void
     {
         $mysqli = opk_db();
+        $fachId = opk_fachbereich_id();
         $isAdmin = secure_content_anzeigen(['admin']);
         $isUser = (($_SESSION['gruppe'] ?? '') === 'user');
         $userId = (int)($_SESSION['id'] ?? 0);
@@ -77,9 +78,10 @@ if (secure_lesen('ok')) {
                         DATE_FORMAT(ar.datum, '%Y-%b') AS datum_fmt
                  FROM rotations r
                  LEFT JOIN ass_rot ar ON r.idRotation = ar.idRotation AND ar.idAssistent = ?
+                 WHERE r.idFachbereich = ?
                  ORDER BY r.idRotation"
             )) {
-                $stmt->bind_param('i', $userId);
+                $stmt->bind_param('ii', $userId, $fachId);
                 $stmt->execute();
                 $rows = opk_stmt_fetch_all($stmt);
                 $stmt->close();
@@ -104,15 +106,20 @@ if (secure_lesen('ok')) {
             $avgJahrText = '<span class="text-muted">–</span>';
             $facharztCount = 0;
 
-            if ($res = $mysqli->query(
+            if ($sumStmt = $mysqli->prepare(
                 'SELECT COUNT(*) AS total_ass,
                         ROUND(AVG((YEAR(CURDATE()) - YEAR(a.beginn)) + (RIGHT(a.beginn, 5) < RIGHT(CURDATE(), 5))), 0) AS avg_jahr,
                         SUM(CASE WHEN a.facharzt IS NOT NULL THEN 1 ELSE 0 END) AS facharzt_count
-                 FROM assistents a'
+                 FROM assistents a
+                 INNER JOIN users u ON a.idAssistent = u.idUser
+                 WHERE u.idFachbereich = ?'
             )) {
-                $summary = $res->fetch_assoc();
-                $res->free();
-                if ($summary) {
+                $sumStmt->bind_param('i', $fachId);
+                $sumStmt->execute();
+                $sumRows = opk_stmt_fetch_all($sumStmt);
+                $sumStmt->close();
+                if (!empty($sumRows)) {
+                    $summary = $sumRows[0];
                     $totalAss = (int)($summary['total_ass'] ?? 0);
                     $facharztCount = (int)($summary['facharzt_count'] ?? 0);
                     if ($totalAss > 0 && $summary['avg_jahr'] !== null) {
@@ -138,9 +145,11 @@ if (secure_lesen('ok')) {
                 'SELECT r.idRotation, r.bezeichnung, COUNT(ar.datum) AS done_count
                  FROM rotations r
                  LEFT JOIN ass_rot ar ON r.idRotation = ar.idRotation
+                 WHERE r.idFachbereich = ?
                  GROUP BY r.idRotation, r.bezeichnung
                  ORDER BY r.idRotation'
             )) {
+                $stmt->bind_param('i', $fachId);
                 $stmt->execute();
                 $rows = opk_stmt_fetch_all($stmt);
                 $stmt->close();
@@ -185,6 +194,7 @@ if (secure_lesen('ok')) {
     function content_fort(): void
     {
         $mysqli = opk_db();
+        $fachId = opk_fachbereich_id();
         $isAdmin = secure_content_anzeigen(['admin']);
         $isUser = (($_SESSION['gruppe'] ?? '') === 'user');
         $userId = (int)($_SESSION['id'] ?? 0);
@@ -205,9 +215,10 @@ if (secure_lesen('ok')) {
                         DATE_FORMAT(af.datum, '%Y-%b') AS datum_fmt
                  FROM fortbildung f
                  LEFT JOIN ass_fort af ON f.idFortbildung = af.idFortbildung AND af.idAssistent = ?
+                 WHERE f.idFachbereich = ?
                  ORDER BY f.idFortbildung"
             )) {
-                $stmt->bind_param('i', $userId);
+                $stmt->bind_param('ii', $userId, $fachId);
                 $stmt->execute();
                 $rows = opk_stmt_fetch_all($stmt);
                 $stmt->close();
@@ -228,19 +239,30 @@ if (secure_lesen('ok')) {
             }
         } else {
             $totalAss = 0;
-            if ($res = $mysqli->query('SELECT COUNT(*) AS total_ass FROM assistents')) {
-                $summary = $res->fetch_assoc();
-                $res->free();
-                $totalAss = (int)($summary['total_ass'] ?? 0);
+            if ($cntStmt = $mysqli->prepare(
+                'SELECT COUNT(*) AS total_ass
+                 FROM assistents a
+                 INNER JOIN users u ON a.idAssistent = u.idUser
+                 WHERE u.idFachbereich = ?'
+            )) {
+                $cntStmt->bind_param('i', $fachId);
+                $cntStmt->execute();
+                $cntRows = opk_stmt_fetch_all($cntStmt);
+                $cntStmt->close();
+                if (!empty($cntRows)) {
+                    $totalAss = (int)($cntRows[0]['total_ass'] ?? 0);
+                }
             }
 
             if ($stmt = $mysqli->prepare(
                 'SELECT f.idFortbildung, f.facharztkatalog, COUNT(af.datum) AS done_count
                  FROM fortbildung f
                  LEFT JOIN ass_fort af ON f.idFortbildung = af.idFortbildung
+                 WHERE f.idFachbereich = ?
                  GROUP BY f.idFortbildung, f.facharztkatalog
                  ORDER BY f.idFortbildung'
             )) {
+                $stmt->bind_param('i', $fachId);
                 $stmt->execute();
                 $rows = opk_stmt_fetch_all($stmt);
                 $stmt->close();
@@ -285,15 +307,18 @@ if (secure_lesen('ok')) {
     function content_op(): void
     {
         $mysqli = opk_db();
+        $fachId = opk_fachbereich_id();
         $isAdmin = secure_content_anzeigen(['admin']);
         $isUser = (($_SESSION['gruppe'] ?? '') === 'user');
         $userId = (int)($_SESSION['id'] ?? 0);
 
+        $regionLabel = (string)($_SESSION['region_label'] ?? 'OP-Regionen');
+        $katalogLabel = (string)($_SESSION['katalog_label'] ?? 'Operationen');
         $secondHeader = $isUser ? 'Ist / Soll' : 'Soll erfüllt';
 
         echo '<table class="table op-table table-hover align-middle">';
         echo '<thead><tr>'
-            . '<th class="text-start">OP-Regionen</th>'
+            . '<th class="text-start">' . e($regionLabel) . '</th>'
             . '<th class="text-end">' . e($secondHeader) . '</th>'
             . ($isAdmin ? '<th class="text-end no-print">Aktion</th>' : '')
             . '</tr></thead>';
@@ -307,10 +332,11 @@ if (secure_lesen('ok')) {
                  FROM regions r
                  LEFT JOIN operations o ON o.idRegion = r.idRegion
                  LEFT JOIN ass_op ao ON ao.idOperation = o.idOperation AND ao.idAssistent = ?
+                 WHERE r.idFachbereich = ?
                  GROUP BY r.idRegion, r.bezeichnung
                  ORDER BY r.idRegion'
             )) {
-                $stmt->bind_param('i', $userId);
+                $stmt->bind_param('ii', $userId, $fachId);
                 $stmt->execute();
                 $rows = opk_stmt_fetch_all($stmt);
                 $stmt->close();
@@ -336,24 +362,39 @@ if (secure_lesen('ok')) {
             }
         } else {
             $totalAss = 0;
-            if ($res = $mysqli->query('SELECT COUNT(*) AS total_ass FROM assistents')) {
-                $summary = $res->fetch_assoc();
-                $res->free();
-                $totalAss = (int)($summary['total_ass'] ?? 0);
+            if ($cntStmt = $mysqli->prepare(
+                'SELECT COUNT(*) AS total_ass
+                 FROM assistents a
+                 INNER JOIN users u ON a.idAssistent = u.idUser
+                 WHERE u.idFachbereich = ?'
+            )) {
+                $cntStmt->bind_param('i', $fachId);
+                $cntStmt->execute();
+                $cntRows = opk_stmt_fetch_all($cntStmt);
+                $cntStmt->close();
+                if (!empty($cntRows)) {
+                    $totalAss = (int)($cntRows[0]['total_ass'] ?? 0);
+                }
             }
 
             $fulfilledByRegion = [];
-            if ($fulfillRes = $mysqli->query(
+            if ($fStmt = $mysqli->prepare(
                 'SELECT a.idAssistent,
                         o.idRegion,
                         COUNT(o.idOperation) AS total_ops,
                         SUM(CASE WHEN COALESCE(ao.count, 0) >= o.countFA THEN 1 ELSE 0 END) AS met_ops
                  FROM assistents a
-                 CROSS JOIN operations o
+                 INNER JOIN users u ON a.idAssistent = u.idUser AND u.idFachbereich = ?
+                 INNER JOIN regions r ON r.idFachbereich = ?
+                 INNER JOIN operations o ON o.idRegion = r.idRegion
                  LEFT JOIN ass_op ao ON ao.idAssistent = a.idAssistent AND ao.idOperation = o.idOperation
                  GROUP BY a.idAssistent, o.idRegion'
             )) {
-                while ($fRow = $fulfillRes->fetch_assoc()) {
+                $fStmt->bind_param('ii', $fachId, $fachId);
+                $fStmt->execute();
+                $fRows = opk_stmt_fetch_all($fStmt);
+                $fStmt->close();
+                foreach ($fRows as $fRow) {
                     $regKey = (int)$fRow['idRegion'];
                     $totalOpsCount = (int)($fRow['total_ops'] ?? 0);
                     $metOpsCount = (int)($fRow['met_ops'] ?? 0);
@@ -364,14 +405,15 @@ if (secure_lesen('ok')) {
                         $fulfilledByRegion[$regKey]++;
                     }
                 }
-                $fulfillRes->free();
             }
 
             if ($stmt = $mysqli->prepare(
                 'SELECT idRegion, bezeichnung, countFA
                  FROM regions
+                 WHERE idFachbereich = ?
                  ORDER BY idRegion'
             )) {
+                $stmt->bind_param('i', $fachId);
                 $stmt->execute();
                 $rows = opk_stmt_fetch_all($stmt);
                 $stmt->close();
@@ -407,9 +449,9 @@ if (secure_lesen('ok')) {
         if ($isAdmin) {
             echo '<tr class="no-print"><td colspan="3" class="text-center">'
                 . '<a href="index.php?cont=Administration&OpKatalog" '
-                . 'class="btn btn-sm btn-primary me-1">OP-Katalog &amp; Richtzahlen</a>'
+                . 'class="btn btn-sm btn-primary me-1">' . e($katalogLabel) . ' &amp; Richtzahlen</a>'
                 . '<a href="index.php?cont=Administration&Operationen&neu" '
-                . 'data-confirm="Neue OP-Region anlegen?" class="btn btn-sm btn-info text-white">neue Region</a>'
+                . 'data-confirm="Neuen Bereich anlegen?" class="btn btn-sm btn-info text-white">neuer Bereich</a>'
                 . '</td></tr>';
         }
 
@@ -420,12 +462,14 @@ if (secure_lesen('ok')) {
         function content_user(): void
         {
             $mysqli = opk_db();
+            $fachId = opk_fachbereich_id();
 
             echo '<table class="table op-table table-hover align-middle">';
             echo '<thead><tr><th>Name</th><th>Kürzel</th><th class="no-print">Aktion</th></tr></thead>';
             echo '<tbody>';
 
-            if ($stmt = $mysqli->prepare('SELECT idUser, name, kurz FROM users WHERE idgroup = 2 ORDER BY name')) {
+            if ($stmt = $mysqli->prepare('SELECT idUser, name, kurz FROM users WHERE idgroup = 2 AND idFachbereich = ? ORDER BY name')) {
+                $stmt->bind_param('i', $fachId);
                 $stmt->execute();
                 $rows = opk_stmt_fetch_all($stmt);
                 $stmt->close();

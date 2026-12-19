@@ -6,6 +6,7 @@ require_once __DIR__ . '/../includes/secure.php';
 if (secure_lesen('ok')) {
     require_once __DIR__ . '/../includes/db_daten.php';
     $mysqli = opk_db();
+    $fachId = opk_fachbereich_id();
 
     if (isset($_GET['bearbeiten'])) {
         if (!isset($_GET['id']) || !is_numeric($_GET['id'])) {
@@ -21,11 +22,11 @@ if (secure_lesen('ok')) {
                 } else {
                     $id = (int)($_POST['id'] ?? 0);
                     $fortRows = [];
-                    if ($res = $mysqli->query('SELECT idFortbildung, kurz FROM fortbildung')) {
-                        while ($r = $res->fetch_assoc()) {
-                            $fortRows[] = $r;
-                        }
-                        $res->free();
+                    if ($res = $mysqli->prepare('SELECT idFortbildung, kurz FROM fortbildung WHERE idFachbereich = ?')) {
+                        $res->bind_param('i', $fachId);
+                        $res->execute();
+                        $fortRows = opk_stmt_fetch_all($res);
+                        $res->close();
                     }
 
                     if ($stmt = $mysqli->prepare('UPDATE ass_fort SET datum = ? WHERE idAssistent = ? AND idFortbildung = ?')) {
@@ -51,10 +52,10 @@ if (secure_lesen('ok')) {
                  INNER JOIN users u ON a.idAssistent = u.idUser
                  INNER JOIN ass_fort af ON a.idAssistent = af.idAssistent
                  INNER JOIN fortbildung f ON f.idfortbildung = af.idFortbildung
-                 WHERE a.idassistent = ?
+                 WHERE a.idassistent = ? AND u.idFachbereich = ? AND f.idFachbereich = ?
                  ORDER BY f.idFortbildung'
             )) {
-                $stmt->bind_param('i', $id);
+                $stmt->bind_param('iii', $id, $fachId, $fachId);
                 $stmt->execute();
                 $rows = opk_stmt_fetch_all($stmt);
                 $stmt->close();
@@ -108,20 +109,23 @@ if (secure_lesen('ok')) {
 
         $forts = [];
         $allowedColumns = ['Name', 'Jahr', 'aktualisiert'];
-        if ($fortRes = $mysqli->query(
+        if ($fortStmt = $mysqli->prepare(
             'SELECT idfortbildung, bezeichnung, facharztkatalog
              FROM fortbildung
-             WHERE topten = 1
+             WHERE topten = 1 AND idFachbereich = ?
              ORDER BY idfortbildung'
         )) {
-            while ($fc = $fortRes->fetch_assoc()) {
+            $fortStmt->bind_param('i', $fachId);
+            $fortStmt->execute();
+            $fortRows = opk_stmt_fetch_all($fortStmt);
+            $fortStmt->close();
+            foreach ($fortRows as $fc) {
                 $fc['idfortbildung'] = (int)$fc['idfortbildung'];
                 $forts[] = $fc;
                 if (!empty($fc['bezeichnung'])) {
                     $allowedColumns[] = (string)$fc['bezeichnung'];
                 }
             }
-            $fortRes->free();
         }
 
         $sortInfo = opk_get_sort($allowedColumns, 'Name');
@@ -137,11 +141,12 @@ if (secure_lesen('ok')) {
                    FROM assistents a
                    INNER JOIN users u ON a.idAssistent = u.idUser
                    LEFT JOIN ass_fort af ON a.idAssistent = af.idAssistent
-                   WHERE 1=1 {$login}
+                   WHERE u.idFachbereich = ? {$login}
                    GROUP BY a.idassistent, u.name, a.beginn
                    ORDER BY u.name ASC";
 
         if ($docStmt = $mysqli->prepare($docSql)) {
+            $docStmt->bind_param('i', $fachId);
             $docStmt->execute();
             $doctors = opk_stmt_fetch_all($docStmt);
             $docStmt->close();
@@ -155,9 +160,10 @@ if (secure_lesen('ok')) {
                    FROM ass_fort af
                    INNER JOIN fortbildung f ON f.idfortbildung = af.idFortbildung
                    INNER JOIN users u ON af.idAssistent = u.idUser
-                   WHERE f.topten = 1 {$login}";
+                   WHERE f.topten = 1 AND f.idFachbereich = ? AND u.idFachbereich = ? {$login}";
 
         if ($valStmt = $mysqli->prepare($valSql)) {
+            $valStmt->bind_param('ii', $fachId, $fachId);
             $valStmt->execute();
             $valRows = opk_stmt_fetch_all($valStmt);
             $valStmt->close();

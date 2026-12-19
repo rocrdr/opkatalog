@@ -6,6 +6,9 @@ require_once __DIR__ . '/../includes/secure.php';
 if (secure_lesen('ok')) {
     require_once __DIR__ . '/../includes/db_daten.php';
     $mysqli = opk_db();
+    $fachId = opk_fachbereich_id();
+    $katalogLabel = (string)($_SESSION['katalog_label'] ?? 'Operationen');
+    $regionLabel = (string)($_SESSION['region_label'] ?? 'OP-Regionen');
     $errorMsg = '';
     $successMsg = '';
 
@@ -23,11 +26,15 @@ if (secure_lesen('ok')) {
     }
 
     if (!function_exists('opk_sync_all_regions_countfa')) {
-        function opk_sync_all_regions_countfa(mysqli $mysqli): void
+        function opk_sync_all_regions_countfa(mysqli $mysqli, int $fachId): void
         {
-            $mysqli->query(
-                'UPDATE regions r SET r.countFA = (SELECT COALESCE(SUM(o.countFA), 0) FROM operations o WHERE o.idregion = r.idregion)'
-            );
+            if ($syncStmt = $mysqli->prepare(
+                'UPDATE regions r SET r.countFA = (SELECT COALESCE(SUM(o.countFA), 0) FROM operations o WHERE o.idregion = r.idregion) WHERE r.idFachbereich = ?'
+            )) {
+                $syncStmt->bind_param('i', $fachId);
+                $syncStmt->execute();
+                $syncStmt->close();
+            }
         }
     }
 
@@ -42,8 +49,8 @@ if (secure_lesen('ok')) {
                     redirect_to($extra);
                 }
                 $uid = (int)$_GET['id'];
-                if ($stmt = $mysqli->prepare('DELETE FROM users WHERE iduser = ?')) {
-                    $stmt->bind_param('i', $uid);
+                if ($stmt = $mysqli->prepare('DELETE FROM users WHERE iduser = ? AND idFachbereich = ?')) {
+                    $stmt->bind_param('ii', $uid, $fachId);
                     $stmt->execute();
                     $stmt->close();
                 }
@@ -63,8 +70,8 @@ if (secure_lesen('ok')) {
                         $postId = (int)($_POST['id'] ?? 0);
                         $name = trim((string)($_POST['name'] ?? ''));
                         $kuerzel = strtoupper(trim((string)($_POST['kuerzel'] ?? '')));
-                        if ($stmt = $mysqli->prepare('UPDATE users SET name = ?, kurz = ? WHERE idUser = ?')) {
-                            $stmt->bind_param('ssi', $name, $kuerzel, $postId);
+                        if ($stmt = $mysqli->prepare('UPDATE users SET name = ?, kurz = ? WHERE idUser = ? AND idFachbereich = ?')) {
+                            $stmt->bind_param('ssii', $name, $kuerzel, $postId, $fachId);
                             $stmt->execute();
                             $stmt->close();
                         }
@@ -74,8 +81,8 @@ if (secure_lesen('ok')) {
 
                 $name = '';
                 $kuerzel = '';
-                if ($stmt = $mysqli->prepare('SELECT name, kurz FROM users WHERE idUser = ?')) {
-                    $stmt->bind_param('i', $id);
+                if ($stmt = $mysqli->prepare('SELECT name, kurz FROM users WHERE idUser = ? AND idFachbereich = ?')) {
+                    $stmt->bind_param('ii', $id, $fachId);
                     $stmt->execute();
                     $rows = opk_stmt_fetch_all($stmt);
                     $stmt->close();
@@ -125,8 +132,8 @@ if (secure_lesen('ok')) {
                         $name = trim((string)($_POST['name'] ?? ''));
                         $kurz = strtoupper(trim((string)($_POST['kurz'] ?? '')));
                         $gruppe = 2; // 1 -> assistent, 2 -> boss, 3 -> admin
-                        if ($stmt = $mysqli->prepare('INSERT INTO users (name, kurz, idGroup) VALUES (?, ?, ?)')) {
-                            $stmt->bind_param('ssi', $name, $kurz, $gruppe);
+                        if ($stmt = $mysqli->prepare('INSERT INTO users (name, kurz, idGroup, idFachbereich) VALUES (?, ?, ?, ?)')) {
+                            $stmt->bind_param('ssii', $name, $kurz, $gruppe, $fachId);
                             $stmt->execute();
                             $stmt->close();
                         }
@@ -181,15 +188,23 @@ if (secure_lesen('ok')) {
                 $fid = (int)$_GET['id'];
                 $mysqli->begin_transaction();
                 try {
-                    if ($assfort = $mysqli->prepare('DELETE FROM ass_fort WHERE idfortbildung = ?')) {
-                        $assfort->bind_param('i', $fid);
-                        $assfort->execute();
-                        $assfort->close();
-                    }
-                    if ($stmt = $mysqli->prepare('DELETE FROM fortbildung WHERE idfortbildung = ?')) {
-                        $stmt->bind_param('i', $fid);
-                        $stmt->execute();
-                        $stmt->close();
+                    if ($chk = $mysqli->prepare('SELECT idfortbildung FROM fortbildung WHERE idfortbildung = ? AND idFachbereich = ? LIMIT 1')) {
+                        $chk->bind_param('ii', $fid, $fachId);
+                        $chk->execute();
+                        $chkRows = opk_stmt_fetch_all($chk);
+                        $chk->close();
+                        if (!empty($chkRows)) {
+                            if ($assfort = $mysqli->prepare('DELETE FROM ass_fort WHERE idfortbildung = ?')) {
+                                $assfort->bind_param('i', $fid);
+                                $assfort->execute();
+                                $assfort->close();
+                            }
+                            if ($stmt = $mysqli->prepare('DELETE FROM fortbildung WHERE idfortbildung = ? AND idFachbereich = ?')) {
+                                $stmt->bind_param('ii', $fid, $fachId);
+                                $stmt->execute();
+                                $stmt->close();
+                            }
+                        }
                     }
                     $mysqli->commit();
                 } catch (Throwable $e) {
@@ -211,24 +226,33 @@ if (secure_lesen('ok')) {
 
                         $mysqli->begin_transaction();
                         try {
-                            $stmt = $mysqli->prepare('INSERT INTO fortbildung (bezeichnung, kurz, facharztkatalog, topten) VALUES (?, ?, ?, ?)');
+                            $stmt = $mysqli->prepare('INSERT INTO fortbildung (idFachbereich, bezeichnung, kurz, facharztkatalog, topten) VALUES (?, ?, ?, ?, ?)');
                             if (!$stmt) {
                                 throw new RuntimeException('Insert fortbildung fehlgeschlagen.');
                             }
-                            $stmt->bind_param('sssi', $bezeichnung, $kurz, $facharztkatalog, $topten);
+                            $stmt->bind_param('isssi', $fachId, $bezeichnung, $kurz, $facharztkatalog, $topten);
                             $stmt->execute();
                             $idmax = (int)$mysqli->insert_id;
                             $stmt->close();
 
-                            if (($assRes = $mysqli->query('SELECT idAssistent FROM assistents'))
-                                && ($insertf = $mysqli->prepare('INSERT INTO ass_fort (idAssistent, idFortbildung, datum) VALUES (?, ?, NULL)'))) {
-                                while ($a = $assRes->fetch_assoc()) {
-                                    $assId = (int)$a['idAssistent'];
-                                    $insertf->bind_param('ii', $assId, $idmax);
-                                    $insertf->execute();
+                            if ($assSel = $mysqli->prepare(
+                                'SELECT a.idAssistent
+                                 FROM assistents a
+                                 INNER JOIN users u ON a.idAssistent = u.idUser
+                                 WHERE u.idFachbereich = ?'
+                            )) {
+                                $assSel->bind_param('i', $fachId);
+                                $assSel->execute();
+                                $assRows = opk_stmt_fetch_all($assSel);
+                                $assSel->close();
+                                if (!empty($assRows) && ($insertf = $mysqli->prepare('INSERT INTO ass_fort (idAssistent, idFortbildung, datum) VALUES (?, ?, NULL)'))) {
+                                    foreach ($assRows as $a) {
+                                        $assId = (int)$a['idAssistent'];
+                                        $insertf->bind_param('ii', $assId, $idmax);
+                                        $insertf->execute();
+                                    }
+                                    $insertf->close();
                                 }
-                                $insertf->close();
-                                $assRes->free();
                             }
                             $mysqli->commit();
                             redirect_to($extra);
@@ -298,8 +322,8 @@ if (secure_lesen('ok')) {
                         $facharztkatalog = trim((string)($_POST['katalog'] ?? ''));
                         $topten = (int)($_POST['topten'] ?? 0);
 
-                        if ($stmt = $mysqli->prepare('UPDATE fortbildung SET bezeichnung = ?, kurz = ?, facharztkatalog = ?, topten = ? WHERE idFortbildung = ?')) {
-                            $stmt->bind_param('sssii', $bezeichnung, $kurz, $facharztkatalog, $topten, $postId);
+                        if ($stmt = $mysqli->prepare('UPDATE fortbildung SET bezeichnung = ?, kurz = ?, facharztkatalog = ?, topten = ? WHERE idFortbildung = ? AND idFachbereich = ?')) {
+                            $stmt->bind_param('sssiii', $bezeichnung, $kurz, $facharztkatalog, $topten, $postId, $fachId);
                             $stmt->execute();
                             $stmt->close();
                         }
@@ -311,8 +335,8 @@ if (secure_lesen('ok')) {
                 $facharztkatalog = '';
                 $kurz = '';
                 $topten = 0;
-                if ($stmt = $mysqli->prepare('SELECT bezeichnung, facharztkatalog, kurz, topten FROM fortbildung WHERE idFortbildung = ?')) {
-                    $stmt->bind_param('i', $id);
+                if ($stmt = $mysqli->prepare('SELECT bezeichnung, facharztkatalog, kurz, topten FROM fortbildung WHERE idFortbildung = ? AND idFachbereich = ?')) {
+                    $stmt->bind_param('ii', $id, $fachId);
                     $stmt->execute();
                     $rows = opk_stmt_fetch_all($stmt);
                     $stmt->close();
@@ -383,8 +407,8 @@ if (secure_lesen('ok')) {
                         $kurz = trim((string)($_POST['kurz'] ?? ''));
                         $topten = (int)($_POST['topten'] ?? 1);
 
-                        if ($stmt = $mysqli->prepare('INSERT INTO regions (bezeichnung, kurz, countFA, topten) VALUES (?, ?, 0, ?)')) {
-                            $stmt->bind_param('ssi', $bezeichnung, $kurz, $topten);
+                        if ($stmt = $mysqli->prepare('INSERT INTO regions (idFachbereich, bezeichnung, kurz, countFA, topten) VALUES (?, ?, ?, 0, ?)')) {
+                            $stmt->bind_param('issi', $fachId, $bezeichnung, $kurz, $topten);
                             $stmt->execute();
                             $stmt->close();
                         }
@@ -444,8 +468,8 @@ if (secure_lesen('ok')) {
                         $kurz = trim((string)($_POST['kurz'] ?? ''));
                         $topten = (int)($_POST['topten'] ?? 0);
 
-                        if ($stmt = $mysqli->prepare('UPDATE regions SET bezeichnung = ?, kurz = ?, topten = ? WHERE idRegion = ?')) {
-                            $stmt->bind_param('ssii', $bezeichnung, $kurz, $topten, $postId);
+                        if ($stmt = $mysqli->prepare('UPDATE regions SET bezeichnung = ?, kurz = ?, topten = ? WHERE idRegion = ? AND idFachbereich = ?')) {
+                            $stmt->bind_param('ssiii', $bezeichnung, $kurz, $topten, $postId, $fachId);
                             $stmt->execute();
                             $stmt->close();
                         }
@@ -456,8 +480,8 @@ if (secure_lesen('ok')) {
                 $bezeichnung = '';
                 $kurz = '';
                 $topten = 0;
-                if ($stmt = $mysqli->prepare('SELECT bezeichnung, kurz, topten FROM regions WHERE idRegion = ?')) {
-                    $stmt->bind_param('i', $id);
+                if ($stmt = $mysqli->prepare('SELECT bezeichnung, kurz, topten FROM regions WHERE idRegion = ? AND idFachbereich = ?')) {
+                    $stmt->bind_param('ii', $id, $fachId);
                     $stmt->execute();
                     $rows = opk_stmt_fetch_all($stmt);
                     $stmt->close();
@@ -514,19 +538,19 @@ if (secure_lesen('ok')) {
     if (isset($_GET['OpKatalog'])) {
         if (secure_bearbeiten('index.php?cont=Administration&OpKatalog', ['admin'])) {
             $allRegions = [];
-            if ($resReg = $mysqli->query('SELECT idregion, bezeichnung, kurz, countFA FROM regions ORDER BY idregion')) {
-                while ($r = $resReg->fetch_assoc()) {
-                    $allRegions[] = $r;
-                }
-                $resReg->free();
+            if ($resReg = $mysqli->prepare('SELECT idregion, bezeichnung, kurz, countFA FROM regions WHERE idFachbereich = ? ORDER BY idregion')) {
+                $resReg->bind_param('i', $fachId);
+                $resReg->execute();
+                $allRegions = opk_stmt_fetch_all($resReg);
+                $resReg->close();
             }
 
             $allCategories = [];
-            if ($resCat = $mysqli->query('SELECT idcategory, bezeichnung FROM categories ORDER BY idcategory')) {
-                while ($c = $resCat->fetch_assoc()) {
-                    $allCategories[] = $c;
-                }
-                $resCat->free();
+            if ($resCat = $mysqli->prepare('SELECT idcategory, bezeichnung FROM categories WHERE idFachbereich = ? ORDER BY idcategory')) {
+                $resCat->bind_param('i', $fachId);
+                $resCat->execute();
+                $allCategories = opk_stmt_fetch_all($resCat);
+                $resCat->close();
             }
 
             if (isset($_GET['loeschen'])) {
@@ -539,14 +563,23 @@ if (secure_lesen('ok')) {
                 $oid = (int)$_GET['id'];
                 $oldRegId = 0;
 
-                if ($sel = $mysqli->prepare('SELECT idregion FROM operations WHERE idoperation = ? LIMIT 1')) {
-                    $sel->bind_param('i', $oid);
+                if ($sel = $mysqli->prepare(
+                    'SELECT o.idregion
+                     FROM operations o
+                     INNER JOIN regions r ON o.idregion = r.idregion
+                     WHERE o.idoperation = ? AND r.idFachbereich = ?
+                     LIMIT 1'
+                )) {
+                    $sel->bind_param('ii', $oid, $fachId);
                     $sel->execute();
                     $selRows = opk_stmt_fetch_all($sel);
                     $sel->close();
                     if (!empty($selRows)) {
                         $oldRegId = (int)$selRows[0]['idregion'];
                     }
+                }
+                if ($oldRegId <= 0) {
+                    redirect_to($extra);
                 }
 
                 $mysqli->begin_transaction();
@@ -580,9 +613,12 @@ if (secure_lesen('ok')) {
                         $bezeichnung = trim((string)($_POST['bezeichnung'] ?? ''));
                         $kurz = trim((string)($_POST['kurz'] ?? ''));
                         $facharztkatalog = trim((string)($_POST['facharztkatalog'] ?? ''));
-                        $countFA = max(0, min(999, (int)($_POST['countFA'] ?? 0)));
+                        $countFA = max(0, min(9999, (int)($_POST['countFA'] ?? 0)));
 
-                        if ($idregion <= 0 || $idcategory <= 0 || $bezeichnung === '' || $kurz === '' || $facharztkatalog === '') {
+                        $validRegIds = array_map(static function (array $r): int { return (int)$r['idregion']; }, $allRegions);
+                        $validCatIds = array_map(static function (array $c): int { return (int)$c['idcategory']; }, $allCategories);
+
+                        if (!in_array($idregion, $validRegIds, true) || !in_array($idcategory, $validCatIds, true) || $bezeichnung === '' || $kurz === '' || $facharztkatalog === '') {
                             $errorMsg = 'Bitte alle Pflichtfelder korrekt ausfüllen.';
                         } else {
                             $mysqli->begin_transaction();
@@ -599,15 +635,24 @@ if (secure_lesen('ok')) {
                                 $newOpId = (int)$mysqli->insert_id;
                                 $stmt->close();
 
-                                if (($assRes = $mysqli->query('SELECT idAssistent FROM assistents'))
-                                    && ($inserto = $mysqli->prepare('INSERT INTO ass_op (idAssistent, idoperation, count) VALUES (?, ?, 0)'))) {
-                                    while ($a = $assRes->fetch_assoc()) {
-                                        $assId = (int)$a['idAssistent'];
-                                        $inserto->bind_param('ii', $assId, $newOpId);
-                                        $inserto->execute();
+                                if ($assSel = $mysqli->prepare(
+                                    'SELECT a.idAssistent
+                                     FROM assistents a
+                                     INNER JOIN users u ON a.idAssistent = u.idUser
+                                     WHERE u.idFachbereich = ?'
+                                )) {
+                                    $assSel->bind_param('i', $fachId);
+                                    $assSel->execute();
+                                    $assRows = opk_stmt_fetch_all($assSel);
+                                    $assSel->close();
+                                    if (!empty($assRows) && ($inserto = $mysqli->prepare('INSERT INTO ass_op (idAssistent, idoperation, count) VALUES (?, ?, 0)'))) {
+                                        foreach ($assRows as $a) {
+                                            $assId = (int)$a['idAssistent'];
+                                            $inserto->bind_param('ii', $assId, $newOpId);
+                                            $inserto->execute();
+                                        }
+                                        $inserto->close();
                                     }
-                                    $inserto->close();
-                                    $assRes->free();
                                 }
 
                                 opk_sync_region_countfa($mysqli, $idregion);
@@ -670,7 +715,7 @@ if (secure_lesen('ok')) {
                             <div class="mb-4">
                                 <label for="opk-n-fa" class="form-label fw-semibold">Richtzahl (Soll) <span class="text-danger">*</span></label>
                                 <input id="opk-n-fa" class="form-control" type="number" name="countFA"
-                                       min="0" max="999" value="<?php echo e($_POST['countFA'] ?? '10'); ?>" required>
+                                       min="0" max="9999" value="<?php echo e($_POST['countFA'] ?? '10'); ?>" required>
                             </div>
                             <div class="d-grid gap-2">
                                 <button class="btn btn-success" type="submit">Operation anlegen</button>
@@ -687,8 +732,14 @@ if (secure_lesen('ok')) {
                 $oid = (int)$_GET['id'];
 
                 $existing = null;
-                if ($sel = $mysqli->prepare('SELECT idoperation, idregion, idcategory, bezeichnung, kurz, facharztkatalog, countFA FROM operations WHERE idoperation = ? LIMIT 1')) {
-                    $sel->bind_param('i', $oid);
+                if ($sel = $mysqli->prepare(
+                    'SELECT o.idoperation, o.idregion, o.idcategory, o.bezeichnung, o.kurz, o.facharztkatalog, o.countFA
+                     FROM operations o
+                     INNER JOIN regions r ON o.idregion = r.idregion
+                     WHERE o.idoperation = ? AND r.idFachbereich = ?
+                     LIMIT 1'
+                )) {
+                    $sel->bind_param('ii', $oid, $fachId);
                     $sel->execute();
                     $selRows = opk_stmt_fetch_all($sel);
                     $sel->close();
@@ -712,29 +763,35 @@ if (secure_lesen('ok')) {
                         $bezeichnung = trim((string)($_POST['bezeichnung'] ?? ''));
                         $kurz = trim((string)($_POST['kurz'] ?? ''));
                         $facharztkatalog = trim((string)($_POST['facharztkatalog'] ?? ''));
-                        $countFA = max(0, min(999, (int)($_POST['countFA'] ?? 0)));
+                        $countFA = max(0, min(9999, (int)($_POST['countFA'] ?? 0)));
 
-                        $mysqli->begin_transaction();
-                        try {
-                            if ($upd = $mysqli->prepare(
-                                'UPDATE operations
-                                 SET idregion = ?, idcategory = ?, bezeichnung = ?, kurz = ?, facharztkatalog = ?, countFA = ?
-                                 WHERE idoperation = ?'
-                            )) {
-                                $upd->bind_param('iisssii', $idregion, $idcategory, $bezeichnung, $kurz, $facharztkatalog, $countFA, $postId);
-                                $upd->execute();
-                                $upd->close();
+                        $validRegIds = array_map(static function (array $r): int { return (int)$r['idregion']; }, $allRegions);
+                        $validCatIds = array_map(static function (array $c): int { return (int)$c['idcategory']; }, $allCategories);
+                        if (!in_array($idregion, $validRegIds, true) || !in_array($idcategory, $validCatIds, true)) {
+                            $errorMsg = 'Ungültiger Bereich oder Kategorie.';
+                        } else {
+                            $mysqli->begin_transaction();
+                            try {
+                                if ($upd = $mysqli->prepare(
+                                    'UPDATE operations
+                                     SET idregion = ?, idcategory = ?, bezeichnung = ?, kurz = ?, facharztkatalog = ?, countFA = ?
+                                     WHERE idoperation = ?'
+                                )) {
+                                    $upd->bind_param('iisssii', $idregion, $idcategory, $bezeichnung, $kurz, $facharztkatalog, $countFA, $postId);
+                                    $upd->execute();
+                                    $upd->close();
+                                }
+                                opk_sync_region_countfa($mysqli, $oldRegId);
+                                if ($idregion !== $oldRegId) {
+                                    opk_sync_region_countfa($mysqli, $idregion);
+                                }
+                                $mysqli->commit();
+                                redirect_to($extra);
+                            } catch (Throwable $e) {
+                                $mysqli->rollback();
+                                error_log('Fehler Operation bearbeiten: ' . $e->getMessage());
+                                $errorMsg = 'Änderungen konnten nicht gespeichert werden.';
                             }
-                            opk_sync_region_countfa($mysqli, $oldRegId);
-                            if ($idregion !== $oldRegId) {
-                                opk_sync_region_countfa($mysqli, $idregion);
-                            }
-                            $mysqli->commit();
-                            redirect_to($extra);
-                        } catch (Throwable $e) {
-                            $mysqli->rollback();
-                            error_log('Fehler Operation bearbeiten: ' . $e->getMessage());
-                            $errorMsg = 'Änderungen konnten nicht gespeichert werden.';
                         }
                     }
                 }
@@ -789,7 +846,7 @@ if (secure_lesen('ok')) {
                             <div class="mb-4">
                                 <label for="opk-b-fa" class="form-label fw-semibold">Richtzahl (Soll) <span class="text-danger">*</span></label>
                                 <input id="opk-b-fa" class="form-control" type="number" name="countFA"
-                                       min="0" max="999" value="<?php echo e($existing['countFA']); ?>" required>
+                                       min="0" max="9999" value="<?php echo e($existing['countFA']); ?>" required>
                             </div>
                             <div class="d-grid gap-2">
                                 <button class="btn btn-success" type="submit">Speichern</button>
@@ -807,19 +864,24 @@ if (secure_lesen('ok')) {
                     } elseif (isset($_POST['countFA']) && is_array($_POST['countFA'])) {
                         $mysqli->begin_transaction();
                         try {
-                            if ($upd = $mysqli->prepare('UPDATE operations SET countFA = ? WHERE idoperation = ?')) {
+                            if ($upd = $mysqli->prepare(
+                                'UPDATE operations o
+                                 INNER JOIN regions r ON o.idregion = r.idregion
+                                 SET o.countFA = ?
+                                 WHERE o.idoperation = ? AND r.idFachbereich = ?'
+                            )) {
                                 foreach ($_POST['countFA'] as $opKey => $valRaw) {
                                     if (!is_numeric($opKey)) {
                                         continue;
                                     }
                                     $opId = (int)$opKey;
-                                    $newCountFa = max(0, min(999, (int)$valRaw));
-                                    $upd->bind_param('ii', $newCountFa, $opId);
+                                    $newCountFa = max(0, min(9999, (int)$valRaw));
+                                    $upd->bind_param('iii', $newCountFa, $opId, $fachId);
                                     $upd->execute();
                                 }
                                 $upd->close();
                             }
-                            opk_sync_all_regions_countfa($mysqli);
+                            opk_sync_all_regions_countfa($mysqli, $fachId);
                             $mysqli->commit();
                             $successMsg = 'Richtzahlen wurden erfolgreich aktualisiert.';
                         } catch (Throwable $e) {
@@ -835,15 +897,18 @@ if (secure_lesen('ok')) {
                 $sqlOps = 'SELECT o.idoperation, o.idregion, r.bezeichnung AS region_name,
                                   o.bezeichnung, o.kurz, o.facharztkatalog, o.countFA
                            FROM operations o
-                           INNER JOIN regions r ON o.idregion = r.idregion';
+                           INNER JOIN regions r ON o.idregion = r.idregion
+                           WHERE r.idFachbereich = ?';
                 if ($filterRegion > 0) {
-                    $sqlOps .= ' WHERE o.idregion = ?';
+                    $sqlOps .= ' AND o.idregion = ?';
                 }
                 $sqlOps .= ' ORDER BY r.idregion, o.idoperation';
 
                 if ($stmtOps = $mysqli->prepare($sqlOps)) {
                     if ($filterRegion > 0) {
-                        $stmtOps->bind_param('i', $filterRegion);
+                        $stmtOps->bind_param('ii', $fachId, $filterRegion);
+                    } else {
+                        $stmtOps->bind_param('i', $fachId);
                     }
                     $stmtOps->execute();
                     $opRows = opk_stmt_fetch_all($stmtOps);
@@ -920,7 +985,7 @@ if (secure_lesen('ok')) {
                                 <td>
                                     <input type="number" form="bulk-countfa-form"
                                            name="countFA[<?php echo $oid; ?>]"
-                                           min="0" max="999"
+                                           min="0" max="9999"
                                            value="<?php echo (int)$opRow['countFA']; ?>"
                                            class="form-control form-control-sm text-center mx-auto"
                                            style="width: 85px;">
@@ -973,15 +1038,23 @@ if (secure_lesen('ok')) {
                 $rid = (int)$_GET['id'];
                 $mysqli->begin_transaction();
                 try {
-                    if ($assrot = $mysqli->prepare('DELETE FROM ass_rot WHERE idRotation = ?')) {
-                        $assrot->bind_param('i', $rid);
-                        $assrot->execute();
-                        $assrot->close();
-                    }
-                    if ($stmt = $mysqli->prepare('DELETE FROM rotations WHERE idRotation = ?')) {
-                        $stmt->bind_param('i', $rid);
-                        $stmt->execute();
-                        $stmt->close();
+                    if ($chk = $mysqli->prepare('SELECT idRotation FROM rotations WHERE idRotation = ? AND idFachbereich = ? LIMIT 1')) {
+                        $chk->bind_param('ii', $rid, $fachId);
+                        $chk->execute();
+                        $chkRows = opk_stmt_fetch_all($chk);
+                        $chk->close();
+                        if (!empty($chkRows)) {
+                            if ($assrot = $mysqli->prepare('DELETE FROM ass_rot WHERE idRotation = ?')) {
+                                $assrot->bind_param('i', $rid);
+                                $assrot->execute();
+                                $assrot->close();
+                            }
+                            if ($stmt = $mysqli->prepare('DELETE FROM rotations WHERE idRotation = ? AND idFachbereich = ?')) {
+                                $stmt->bind_param('ii', $rid, $fachId);
+                                $stmt->execute();
+                                $stmt->close();
+                            }
+                        }
                     }
                     $mysqli->commit();
                 } catch (Throwable $e) {
@@ -1002,24 +1075,33 @@ if (secure_lesen('ok')) {
 
                         $mysqli->begin_transaction();
                         try {
-                            $stmt = $mysqli->prepare('INSERT INTO rotations (bezeichnung, kurz, topten) VALUES (?, ?, ?)');
+                            $stmt = $mysqli->prepare('INSERT INTO rotations (idFachbereich, bezeichnung, kurz, topten) VALUES (?, ?, ?, ?)');
                             if (!$stmt) {
                                 throw new RuntimeException('Insert rotations fehlgeschlagen.');
                             }
-                            $stmt->bind_param('ssi', $bezeichnung, $kurz, $topten);
+                            $stmt->bind_param('issi', $fachId, $bezeichnung, $kurz, $topten);
                             $stmt->execute();
                             $idmax = (int)$mysqli->insert_id;
                             $stmt->close();
 
-                            if (($assRes = $mysqli->query('SELECT idAssistent FROM assistents'))
-                                && ($insertr = $mysqli->prepare('INSERT INTO ass_rot (idAssistent, idRotation, datum) VALUES (?, ?, NULL)'))) {
-                                while ($a = $assRes->fetch_assoc()) {
-                                    $assId = (int)$a['idAssistent'];
-                                    $insertr->bind_param('ii', $assId, $idmax);
-                                    $insertr->execute();
+                            if ($assSel = $mysqli->prepare(
+                                'SELECT a.idAssistent
+                                 FROM assistents a
+                                 INNER JOIN users u ON a.idAssistent = u.idUser
+                                 WHERE u.idFachbereich = ?'
+                            )) {
+                                $assSel->bind_param('i', $fachId);
+                                $assSel->execute();
+                                $assRows = opk_stmt_fetch_all($assSel);
+                                $assSel->close();
+                                if (!empty($assRows) && ($insertr = $mysqli->prepare('INSERT INTO ass_rot (idAssistent, idRotation, datum) VALUES (?, ?, NULL)'))) {
+                                    foreach ($assRows as $a) {
+                                        $assId = (int)$a['idAssistent'];
+                                        $insertr->bind_param('ii', $assId, $idmax);
+                                        $insertr->execute();
+                                    }
+                                    $insertr->close();
                                 }
-                                $insertr->close();
-                                $assRes->free();
                             }
                             $mysqli->commit();
                             redirect_to($extra);
@@ -1083,8 +1165,8 @@ if (secure_lesen('ok')) {
                         $kurz = trim((string)($_POST['kurz'] ?? ''));
                         $topten = (int)($_POST['topten'] ?? 0);
 
-                        if ($stmt = $mysqli->prepare('UPDATE rotations SET bezeichnung = ?, kurz = ?, topten = ? WHERE idRotation = ?')) {
-                            $stmt->bind_param('ssii', $bezeichnung, $kurz, $topten, $postId);
+                        if ($stmt = $mysqli->prepare('UPDATE rotations SET bezeichnung = ?, kurz = ?, topten = ? WHERE idRotation = ? AND idFachbereich = ?')) {
+                            $stmt->bind_param('ssiii', $bezeichnung, $kurz, $topten, $postId, $fachId);
                             $stmt->execute();
                             $stmt->close();
                         }
@@ -1095,8 +1177,8 @@ if (secure_lesen('ok')) {
                 $bezeichnung = '';
                 $kurz = '';
                 $topten = 0;
-                if ($stmt = $mysqli->prepare('SELECT bezeichnung, kurz, topten FROM rotations WHERE idRotation = ?')) {
-                    $stmt->bind_param('i', $id);
+                if ($stmt = $mysqli->prepare('SELECT bezeichnung, kurz, topten FROM rotations WHERE idRotation = ? AND idFachbereich = ?')) {
+                    $stmt->bind_param('ii', $id, $fachId);
                     $stmt->execute();
                     $rows = opk_stmt_fetch_all($stmt);
                     $stmt->close();

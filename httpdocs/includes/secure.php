@@ -215,8 +215,8 @@ function op_status_class($count, $target): string
 function op_region_class($regionId): string
 {
     $id = (int)$regionId;
-    if ($id >= 1 && $id <= 15) {
-        return 'region-' . $id;
+    if ($id >= 1) {
+        return 'region-' . ((($id - 1) % 15) + 1);
     }
     return '';
 }

@@ -73,28 +73,57 @@ if (isset($_SESSION['login'], $_GET['f']) && $_SESSION['login'] === 'pass' && $_
             $kurz = null;
             $passwort = null;
             $gruppe = null;
+            $userFachId = 1;
+            $userKatalogLabel = 'Operationen';
+            $userRegionLabel = 'OP-Regionen';
+            $userFachBez = 'Orthopädie / Unfallchirurgie';
 
             $mysqli = opk_db();
-            if ($stm = $mysqli->prepare(
-                'SELECT u.idUser, u.name, u.kurz, u.passwort, g.gruppe
-                 FROM users u
-                 INNER JOIN `groups` g ON u.idgroup = g.idgroup
-                 WHERE u.kurz = ?
-                 LIMIT 1'
-            )) {
-                $stm->bind_param('s', $user);
+            $slug = ($member === '_ach') ? 'ach' : (($member === '_anae') ? 'anae' : 'uch');
+            $targetFach = opk_fachbereich_by_slug($mysqli, $slug);
+            $targetFachId = (int)$targetFach['idFachbereich'];
+
+            $loginSql = 'SELECT u.idUser, u.name, u.kurz, u.passwort, g.gruppe,
+                                u.idFachbereich,
+                                fb.bezeichnung AS fach_bezeichnung,
+                                fb.katalog_label,
+                                fb.region_label
+                         FROM users u
+                         INNER JOIN `groups` g ON u.idgroup = g.idgroup
+                         INNER JOIN fachbereiche fb ON u.idFachbereich = fb.idFachbereich
+                         WHERE u.kurz = ? AND u.idFachbereich = ?
+                         LIMIT 1';
+
+            $rows = [];
+            if ($stm = $mysqli->prepare($loginSql)) {
+                $stm->bind_param('si', $user, $targetFachId);
                 $stm->execute();
                 $rows = opk_stmt_fetch_all($stm);
                 $stm->close();
+            }
 
-                if (!empty($rows)) {
-                    $row = $rows[0];
-                    $uid = (int)$row['idUser'];
-                    $name = (string)$row['name'];
-                    $kurz = (string)$row['kurz'];
-                    $passwort = $row['passwort'];
-                    $gruppe = (string)$row['gruppe'];
+            // Fallback für _ach, solange keine separaten ACH-Benutzerkonten angelegt sind
+            if (empty($rows) && $member === '_ach' && $targetFachId !== 1) {
+                $fallbackFachId = 1;
+                if ($stm = $mysqli->prepare($loginSql)) {
+                    $stm->bind_param('si', $user, $fallbackFachId);
+                    $stm->execute();
+                    $rows = opk_stmt_fetch_all($stm);
+                    $stm->close();
                 }
+            }
+
+            if (!empty($rows)) {
+                $row = $rows[0];
+                $uid = (int)$row['idUser'];
+                $name = (string)$row['name'];
+                $kurz = (string)$row['kurz'];
+                $passwort = $row['passwort'];
+                $gruppe = (string)$row['gruppe'];
+                $userFachId = (int)$row['idFachbereich'];
+                $userFachBez = (string)$row['fach_bezeichnung'];
+                $userKatalogLabel = (string)$row['katalog_label'];
+                $userRegionLabel = (string)$row['region_label'];
             }
 
             if ($kurz !== null && strcasecmp($user, $kurz) === 0 && ($passwort === null || $passwort === '')) {
@@ -102,6 +131,7 @@ if (isset($_SESSION['login'], $_GET['f']) && $_SESSION['login'] === 'pass' && $_
                 $_SESSION['login'] = 'pass';
                 $_SESSION['kurz'] = $kurz;
                 $_SESSION['id'] = $uid;
+                $_SESSION['idFachbereich'] = $userFachId;
                 redirect_to('index.php?cont=login' . $member . '&f=2');
             } elseif ($kurz !== null && strcasecmp($user, $kurz) === 0 && is_string($passwort) && password_verify($pass, $passwort)) {
                 session_regenerate_id(true);
@@ -109,6 +139,10 @@ if (isset($_SESSION['login'], $_GET['f']) && $_SESSION['login'] === 'pass' && $_
                 $_SESSION['name'] = $name;
                 $_SESSION['gruppe'] = $gruppe;
                 $_SESSION['id'] = $uid;
+                $_SESSION['idFachbereich'] = $userFachId;
+                $_SESSION['katalog_label'] = $userKatalogLabel;
+                $_SESSION['region_label'] = $userRegionLabel;
+                $_SESSION['jumbo'] = $userFachBez;
                 $_SESSION['login'] = 'ok';
                 $_SESSION['fach'] = $member;
                 redirect_to('index.php');

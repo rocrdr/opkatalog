@@ -8,18 +8,22 @@ if (secure_lesen('ok')) {
     require_once __DIR__ . '/../includes/sort.php';
 
     $mysqli = opk_db();
+    $fachId = opk_fachbereich_id();
+    $katalogLabel = (string)($_SESSION['katalog_label'] ?? 'Operationen');
     $id = (int)($_GET['id'] ?? 0);
     $opRaw = (string)($_GET['Op'] ?? '');
 
     // 1. Korrekte Region direkt aus der DB laden (verhindert falsche Überschriften durch veraltete Links)
     $regionName = $opRaw;
-    if ($regStmt = $mysqli->prepare('SELECT idregion, bezeichnung FROM regions WHERE idregion = ? LIMIT 1')) {
-        $regStmt->bind_param('i', $id);
+    if ($regStmt = $mysqli->prepare('SELECT idregion, bezeichnung FROM regions WHERE idregion = ? AND idFachbereich = ? LIMIT 1')) {
+        $regStmt->bind_param('ii', $id, $fachId);
         $regStmt->execute();
         $regRows = opk_stmt_fetch_all($regStmt);
         $regStmt->close();
         if (!empty($regRows)) {
             $regionName = (string)$regRows[0]['bezeichnung'];
+        } else {
+            $id = 0;
         }
     }
 
@@ -60,12 +64,12 @@ if (secure_lesen('ok')) {
                INNER JOIN users u ON a.idAssistent = u.iduser
                LEFT JOIN ass_op ao ON ao.idAssistent = a.idAssistent
                  AND ao.idoperation IN (SELECT idoperation FROM operations WHERE idregion = ?)
-               WHERE 1=1 {$login}
+               WHERE u.idFachbereich = ? {$login}
                GROUP BY a.idassistent, u.name, a.beginn
                ORDER BY u.name ASC";
 
     if ($docStmt = $mysqli->prepare($docSql)) {
-        $docStmt->bind_param('i', $id);
+        $docStmt->bind_param('ii', $id, $fachId);
         $docStmt->execute();
         $doctors = opk_stmt_fetch_all($docStmt);
         $docStmt->close();
@@ -76,11 +80,12 @@ if (secure_lesen('ok')) {
     $valSql = "SELECT ao.idAssistent, ao.idoperation, ao.count
                FROM ass_op ao
                INNER JOIN operations o ON o.idoperation = ao.idoperation
+               INNER JOIN regions r ON r.idregion = o.idregion
                INNER JOIN users u ON ao.idAssistent = u.iduser
-               WHERE o.idregion = ? {$login}";
+               WHERE o.idregion = ? AND r.idFachbereich = ? AND u.idFachbereich = ? {$login}";
 
     if ($valStmt = $mysqli->prepare($valSql)) {
-        $valStmt->bind_param('i', $id);
+        $valStmt->bind_param('iii', $id, $fachId, $fachId);
         $valStmt->execute();
         $valRows = opk_stmt_fetch_all($valStmt);
         $valStmt->close();
@@ -122,7 +127,7 @@ if (secure_lesen('ok')) {
             <span class="op-legend-badge status-orange">Begonnen (&lt; 5)</span>
             <span class="op-legend-badge status-red">Noch offen (0)</span>
         </div>
-        <a href="index.php?cont=Operationen" class="btn btn-outline-secondary btn-sm">Zurück zu Operationen</a>
+        <a href="index.php?cont=Operationen" class="btn btn-outline-secondary btn-sm">Zurück zu <?php echo e($katalogLabel); ?></a>
     </div>
 
     <div class="table-responsive op-table-wrap">

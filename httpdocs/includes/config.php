@@ -7,6 +7,8 @@ require_once __DIR__ . '/secure.php';
 /* Variablen für Template -> Layout sauber initialisieren */
 $content = '';
 $jumbo = (string)($_SESSION['jumbo'] ?? 'Weiterbildungsübersicht');
+$katalogLabel = (string)($_SESSION['katalog_label'] ?? 'Operationen');
+$regionLabel = (string)($_SESSION['region_label'] ?? 'OP-Regionen');
 $layout = [
     'template' => 'template',
     'well' => 'card',
@@ -72,6 +74,7 @@ $active = [
     'info' => '',
     'uch' => '',
     'ach' => '',
+    'anae' => '',
     'demo' => '',
 ];
 $headline = [
@@ -168,6 +171,20 @@ if (isset($_GET['cont'])) {
             $active['ach'] = 'active';
             break;
 
+        case 'login_anae':
+            $content = 'login2';
+            $layout['template'] = 'temp_login';
+            $active['anae'] = 'active';
+            $text = '<span class="badge text-bg-info text-dark mb-2">Demo-Version</span>
+                     <h1 class="h3 fw-bold mb-3">Weiterbildung Anästhesiologie</h1>
+                     <p class="mb-2">Elektronische Weiterbildungsübersicht nach BÄK MWBO 2018: Anästhesieverfahren, Regionalanästhesien, invasive Zugänge, Intensiv- und Notfallmedizin, Rotationen und Fortbildungen im Team-Überblick.</p>
+                     <p class="mb-0 text-light">Die Demo-Version kann sofort unverbindlich getestet werden. Viel Spaß!</p>';
+            $titel = 'Weiterbildung Anästhesiologie – Elektronischer Katalog (Demo) | opkatalog.de';
+            $metaDescription = 'Demo des elektronischen Weiterbildungskatalogs für die Anästhesiologie nach BÄK MWBO 2018: Narkosen, Regionalanästhesien, Zugänge, Rotationen und Fortbildungen.';
+            $metaRobots = 'index, follow';
+            $canonicalUrl = $baseUrl . '/index.php?cont=login_anae';
+            break;
+
         case 'logout':
             require __DIR__ . '/../content/logout.php';
             exit;
@@ -182,9 +199,9 @@ if (isset($_GET['cont'])) {
             } elseif (isset($_GET['Fortbildungen'])) {
                 $headline['h2'] = 'Fortbildung';
             } elseif (isset($_GET['Operationen'])) {
-                $headline['h2'] = isset($_GET['neu']) ? 'Neue OP-Region' : 'OP - Region';
+                $headline['h2'] = isset($_GET['neu']) ? 'Neuer Bereich' : $regionLabel;
             } elseif (isset($_GET['OpKatalog'])) {
-                $headline['h2'] = 'OP-Katalog & Richtzahlen';
+                $headline['h2'] = $katalogLabel . ' & Richtzahlen';
             } elseif (isset($_GET['Rotationen'])) {
                 $headline['h2'] = 'Rotation';
             } else {
@@ -224,13 +241,13 @@ if (isset($_GET['cont'])) {
 
         case 'Operationen':
             $content = 'Operationen';
-            $titel = 'opkatalog.de Operationen';
+            $titel = 'opkatalog.de ' . $katalogLabel;
             $active['o'] = 'active';
 
             if (isset($_GET['bearbeiten'])) {
-                $headline['h2'] = 'Operationen bearbeiten';
+                $headline['h2'] = $katalogLabel . ' bearbeiten';
             } else {
-                $headline['h2'] = 'Operationen';
+                $headline['h2'] = $katalogLabel;
             }
             $sort_spalte = 'name';
             break;
@@ -239,7 +256,7 @@ if (isset($_GET['cont'])) {
             $content = 'OpDetails';
             $titel = 'opkatalog.de Details';
             $active['o'] = 'active';
-            $headline['h2'] = e($_GET['Op'] ?? 'OP-Details');
+            $headline['h2'] = e($_GET['Op'] ?? 'Details');
             $sort_spalte = 'name';
             break;
 
@@ -254,7 +271,7 @@ if (isset($_GET['cont'])) {
                 $titel = 'opkatalog.de Übersicht';
                 $headline['h2'] = 'Rotationen';
                 $headline['h2_left'] = 'Fortbildungen';
-                $headline['h2_right'] = 'Operationen';
+                $headline['h2_right'] = $katalogLabel;
                 $layout_box = ['center', 'left_right'];
                 $content_left_right = ['content_fort', 'content_op'];
             }
@@ -318,7 +335,7 @@ if (isset($_GET['cont'])) {
     $headline_block = [
         '<a class="text-white text-decoration-none d-block stretched-link" href="index.php?cont=Stammdaten" title="Rotationen">Rotationen</a>',
         '<a class="text-white text-decoration-none d-block stretched-link" href="index.php?cont=Fortbildungen" title="Fortbildungen">Fortbildungen</a>',
-        '<a class="text-white text-decoration-none d-block stretched-link" href="index.php?cont=Operationen" title="Operationen">Operationen</a>',
+        '<a class="text-white text-decoration-none d-block stretched-link" href="index.php?cont=Operationen" title="' . e($katalogLabel) . '">' . e($katalogLabel) . '</a>',
     ];
     $content_block = ['content_stamm', 'content_fort', 'content_op'];
 
