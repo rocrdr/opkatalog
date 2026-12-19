@@ -17,6 +17,7 @@ $layout_box = ['center'];
 $text = 'Kein Zugriff';
 
 $titel = 'opkatalog.de';
+$appVersion = '19.12.26';
 $baseUrl = 'https://opkatalog.de';
 $metaDescription = 'Elektronischer OP-Katalog und Weiterbildungsübersicht für chirurgische Kliniken und Ärzte in Weiterbildung nach BÄK MWBO 2018.';
 $metaRobots = 'noindex, nofollow';

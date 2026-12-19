@@ -72,4 +72,19 @@
     container.innerHTML = "";
     container.appendChild(iframe);
   });
+
+  // Bootstrap-Tab direkt über URL-Hash öffnen (z. B. index.php?cont=Kontakt#tab-lizenzen)
+  function activateTabFromHash() {
+    var hash = window.location.hash;
+    if (!hash || !/^#[a-zA-Z0-9_-]+$/.test(hash) || !window.bootstrap || !window.bootstrap.Tab) {
+      return;
+    }
+    var tabBtn = document.querySelector('[data-bs-toggle="tab"][data-bs-target="' + hash + '"]');
+    if (tabBtn) {
+      window.bootstrap.Tab.getOrCreateInstance(tabBtn).show();
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", activateTabFromHash);
+  window.addEventListener("hashchange", activateTabFromHash);
 })();

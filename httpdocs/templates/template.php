@@ -114,11 +114,8 @@ declare(strict_types=1);
                 </a>
             </div>
             <div class="col-12 col-lg-auto d-flex flex-wrap align-items-center gap-3 small">
-                <span class="text-white-50">Version: 17.10.2026</span>
-                <a target="_blank" rel="noopener noreferrer"
-                   href="https://commons.wikimedia.org/wiki/File:Cardiac_operating_room.jpg">OP-Bild: Ruhrfisch/wikimedia (CC BY-SA 2.0)</a>
-                <a target="_blank" rel="noopener noreferrer"
-                   href="https://pixabay.com/de/skalpell-hand-handschuhen-31123/">Skalpell-Bild: pixabay (CC0 1.0)</a>
+                <a href="index.php?cont=Kontakt#tab-lizenzen" title="Verwendete Lizenzen und Bildnachweise">Lizenzen</a>
+                <span class="text-white-50">Ver: <?php echo e($appVersion); ?></span>
                 <a class="btn btn-outline-light btn-sm"
                    href="https://www.bundesaerztekammer.de/themen/aerzte/aus-fort-und-weiterbildung/aerztliche-weiterbildung/elogbuch"
                    target="_blank" rel="noopener noreferrer">eLogbuch der BÄK</a>
