@@ -1,0 +1,28 @@
+# Sensible Konfigurationen & Zugangsdaten
+httpdocs/includes/db_config.php
+config.local.php
+.env
+.env.*
+
+# Datenbank-Dumps & SQL-Dateien
+*.sql
+*.sql.gz
+*.dump
+k381406_db6443.sql/
+
+# Zertifikate & Schlüssel
+*.pem
+*.key
+*.crt
+
+# Lokales Backup & temporäre Dateien
+_backup/
+*.bak
+*.orig
+*.log
+
+# Betriebssystem & IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

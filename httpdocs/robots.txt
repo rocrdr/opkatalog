@@ -1,0 +1,6 @@
+User-agent: *
+Disallow: /includes/
+Disallow: /templates/
+Disallow: /content/
+
+Sitemap: https://opkatalog.de/sitemap.xml

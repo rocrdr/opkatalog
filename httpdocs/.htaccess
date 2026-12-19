@@ -1,0 +1,55 @@
+# Verzeichnisauflistung deaktivieren
+Options -Indexes
+
+# Standardmäßig alle direkten Zugriffe verweigern (Apache 2.4)
+Require all denied
+
+# Nur Einstiegspunkte und öffentliche statische Dateien freigeben
+<FilesMatch "^(|index\.php|index_update\.php|robots\.txt|sitemap\.xml|favicon\.ico|.+\.(css|js|png|jpe?g|webp|svg|ico|pdf|woff2?))$">
+    Require all granted
+</FilesMatch>
+
+# Sensible Konfigurations-, Schlüssel- und versteckte Dateien explizit sperren
+<FilesMatch "^(\.|db_config(\.example)?\.php$|.*\.(pem|key|crt|log|bak|orig)$)">
+    Require all denied
+</FilesMatch>
+
+# Fehlerseite (falls im Unterordner /opkatalog gehostet, ggf. auf /opkatalog/index.php?cont=403 anpassen)
+ErrorDocument 403 /index.php?cont=403
+
+# Kanonische Domain (ohne www) & HTTPS erzwingen
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{HTTP_HOST} ^www\.opkatalog\.de$ [NC]
+    RewriteRule ^ https://opkatalog.de%{REQUEST_URI} [R=301,L]
+
+    RewriteCond %{HTTPS} off
+    RewriteCond %{HTTP:X-Forwarded-Proto} !https
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+</IfModule>
+
+# Gzip-Kompression für schnelle Ladezeiten
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/plain text/xml text/css application/javascript application/json application/xml image/svg+xml
+</IfModule>
+
+# Browser-Caching für statische Ressourcen
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType image/png "access plus 1 month"
+    ExpiresByType image/jpeg "access plus 1 month"
+    ExpiresByType image/webp "access plus 1 month"
+    ExpiresByType image/svg+xml "access plus 1 month"
+    ExpiresByType image/x-icon "access plus 1 month"
+    ExpiresByType font/woff2 "access plus 1 month"
+    ExpiresByType font/woff "access plus 1 month"
+    ExpiresByType text/css "access plus 7 days"
+    ExpiresByType application/javascript "access plus 7 days"
+</IfModule>
+
+# Sicherheits-Header
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set X-Frame-Options "SAMEORIGIN"
+</IfModule>
