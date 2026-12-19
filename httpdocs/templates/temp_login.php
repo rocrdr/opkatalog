@@ -41,7 +41,7 @@ declare(strict_types=1);
     <nav class="navbar navbar-expand-lg navbar-dark sticky-top op-navbar">
         <div class="container-xxl">
             <a class="navbar-brand d-flex align-items-center gap-2" href="./">
-                <img src="pictures/hand-150.png" width="45" height="30" alt="opkatalog.de" class="rounded">
+                <img src="<?php echo e($navLogo); ?>" width="45" height="30" alt="opkatalog.de" class="rounded">
                 <span>opkatalog.de</span>
             </a>
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse"
@@ -92,7 +92,7 @@ declare(strict_types=1);
             <div class="op-hero-login p-4 p-md-5 mb-4 text-center">
                 <div class="row justify-content-center align-items-center g-3">
                     <div class="col-4 col-sm-3 col-md-2">
-                        <img src="pictures/hand-640.png" width="640" height="428" class="img-fluid rounded-3 bg-white p-2 shadow-sm" alt="Skalpell-Logo opkatalog.de">
+                        <img src="<?php echo e($heroLogo); ?>" width="640" height="428" class="img-fluid rounded-3 bg-white p-2 shadow-sm" alt="<?php echo e($logoAlt); ?>">
                     </div>
                     <div class="col-12 col-md-9 text-md-start">
                         <?php echo $text; ?>

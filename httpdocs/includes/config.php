@@ -9,6 +9,11 @@ $content = '';
 $jumbo = (string)($_SESSION['jumbo'] ?? 'Weiterbildungsübersicht');
 $katalogLabel = (string)($_SESSION['katalog_label'] ?? 'Operationen');
 $regionLabel = (string)($_SESSION['region_label'] ?? 'OP-Regionen');
+$isAnaeView = (($_GET['cont'] ?? '') === 'login_anae')
+    || (is_logged_in() && ((int)($_SESSION['idFachbereich'] ?? 1) === 3));
+$heroLogo = $isAnaeView ? 'pictures/anae-tubus-640.png' : 'pictures/hand-640.png';
+$navLogo = $isAnaeView ? 'pictures/anae-tubus-150.png' : 'pictures/hand-150.png';
+$logoAlt = $isAnaeView ? 'Anästhesie-Tubus-Logo opkatalog.de' : 'Skalpell-Logo opkatalog.de';
 $layout = [
     'template' => 'template',
     'well' => 'card',
