@@ -187,7 +187,8 @@ function secure_data(): string
 }
 
 /**
- * Liefert die Bootstrap-/CSS-Ampelklasse für OP-Zahlen.
+ * Liefert die Bootstrap-/CSS-Ampelklasse anhand des prozentualen Fortschritts:
+ * 0 = rot, < 50% = orange (begonnen), >= 50% = gelb (in Arbeit), >= 100% = grün.
  */
 function op_status_class($count, $target): string
 {
@@ -197,16 +198,31 @@ function op_status_class($count, $target): string
     if ($c <= 0) {
         return 'status-red';
     }
-    if ($t <= 0) {
+    if ($t <= 0 || $c >= $t) {
         return 'status-green';
     }
-    if ($c < 5 && $c < $t) {
+    if (($c * 2) < $t) {
         return 'status-orange';
     }
-    if ($c < $t) {
-        return 'status-yellow';
+    return 'status-yellow';
+}
+
+/**
+ * Liefert den niedrigeren (kritischeren) von zwei Ampel-Statuswerten.
+ * Priorität: status-red > status-orange > status-yellow > status-green.
+ */
+function op_status_worst(string $current, string $candidate): string
+{
+    if ($current === '') {
+        return $candidate;
     }
-    return 'status-green';
+    $priority = [
+        'status-green' => 1,
+        'status-yellow' => 2,
+        'status-orange' => 3,
+        'status-red' => 4,
+    ];
+    return (($priority[$candidate] ?? 0) > ($priority[$current] ?? 0)) ? $candidate : $current;
 }
 
 /**

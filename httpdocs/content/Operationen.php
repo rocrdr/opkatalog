@@ -189,16 +189,8 @@ if (secure_lesen('ok')) {
                 }
                 $sums[$aid][$rid] += $cnt;
 
-                $current = $statuses[$aid][$rid] ?? '';
-                if ($cnt === 0) {
-                    $statuses[$aid][$rid] = 'status-red';
-                } elseif ($cnt < 5 && $current !== 'status-red') {
-                    $statuses[$aid][$rid] = 'status-orange';
-                } elseif ($cnt >= 5 && $cnt < $fa && $current !== 'status-red' && $current !== 'status-orange') {
-                    $statuses[$aid][$rid] = 'status-yellow';
-                } elseif ($cnt >= $fa && $current === '') {
-                    $statuses[$aid][$rid] = 'status-green';
-                }
+                $opStatus = op_status_class($cnt, $fa);
+                $statuses[$aid][$rid] = op_status_worst($statuses[$aid][$rid] ?? '', $opStatus);
             }
         }
 
@@ -229,9 +221,9 @@ if (secure_lesen('ok')) {
         ?>
         <div class="op-legend mb-3 no-print">
             <span class="fw-semibold text-secondary me-1">Facharzt-Status:</span>
-            <span class="op-legend-badge status-green">Soll erreicht</span>
-            <span class="op-legend-badge status-yellow">In Arbeit (&ge; 5)</span>
-            <span class="op-legend-badge status-orange">Begonnen (&lt; 5)</span>
+            <span class="op-legend-badge status-green">Soll erreicht (100 %)</span>
+            <span class="op-legend-badge status-yellow">In Arbeit (&ge; 50 %)</span>
+            <span class="op-legend-badge status-orange">Begonnen (&lt; 50 %)</span>
             <span class="op-legend-badge status-red">Noch offen (0)</span>
         </div>
 

@@ -122,9 +122,9 @@ if (secure_lesen('ok')) {
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 no-print">
         <div class="op-legend">
             <span class="fw-semibold text-secondary me-1">Bereich: <?php echo e($regionName); ?></span>
-            <span class="op-legend-badge status-green">Soll erreicht</span>
-            <span class="op-legend-badge status-yellow">In Arbeit (&ge; 5)</span>
-            <span class="op-legend-badge status-orange">Begonnen (&lt; 5)</span>
+            <span class="op-legend-badge status-green">Soll erreicht (100 %)</span>
+            <span class="op-legend-badge status-yellow">In Arbeit (&ge; 50 %)</span>
+            <span class="op-legend-badge status-orange">Begonnen (&lt; 50 %)</span>
             <span class="op-legend-badge status-red">Noch offen (0)</span>
         </div>
         <a href="index.php?cont=Operationen" class="btn btn-outline-secondary btn-sm">Zurück zu <?php echo e($katalogLabel); ?></a>
