@@ -327,32 +327,65 @@ if (secure_lesen('ok')) {
         if ($isUser) {
             if ($stmt = $mysqli->prepare(
                 'SELECT r.idRegion, r.bezeichnung,
-                        COALESCE(SUM(ao.count), 0) AS total_count,
-                        COALESCE(SUM(o.countFA), 0) AS total_soll
+                        o.idOperation,
+                        COALESCE(ao.count, 0) AS op_count,
+                        COALESCE(o.countFA, 0) AS op_soll
                  FROM regions r
                  LEFT JOIN operations o ON o.idRegion = r.idRegion
                  LEFT JOIN ass_op ao ON ao.idOperation = o.idOperation AND ao.idAssistent = ?
                  WHERE r.idFachbereich = ?
-                 GROUP BY r.idRegion, r.bezeichnung
-                 ORDER BY r.idRegion'
+                 ORDER BY r.idRegion, o.idOperation'
             )) {
                 $stmt->bind_param('ii', $userId, $fachId);
                 $stmt->execute();
-                $rows = opk_stmt_fetch_all($stmt);
+                $rawRows = opk_stmt_fetch_all($stmt);
                 $stmt->close();
 
-                foreach ($rows as $row) {
+                $byRegion = [];
+                foreach ($rawRows as $rr) {
+                    $rid = (int)$rr['idRegion'];
+                    if (!isset($byRegion[$rid])) {
+                        $byRegion[$rid] = [
+                            'idRegion' => $rid,
+                            'bezeichnung' => (string)$rr['bezeichnung'],
+                            'total_count' => 0,
+                            'total_soll' => 0,
+                            'status' => '',
+                            'zero_sub' => 0,
+                        ];
+                    }
+                    if ($rr['idOperation'] !== null) {
+                        $c = (int)$rr['op_count'];
+                        $s = (int)$rr['op_soll'];
+                        $byRegion[$rid]['total_count'] += $c;
+                        $byRegion[$rid]['total_soll'] += $s;
+                        if ($c <= 0) {
+                            $byRegion[$rid]['zero_sub']++;
+                        }
+                        $byRegion[$rid]['status'] = op_status_worst(
+                            $byRegion[$rid]['status'],
+                            op_status_class($c, $s)
+                        );
+                    }
+                }
+
+                foreach ($byRegion as $row) {
                     $regId = (int)$row['idRegion'];
                     $bez = (string)$row['bezeichnung'];
-                    $totalCount = (int)($row['total_count'] ?? 0);
-                    $totalSoll = (int)($row['total_soll'] ?? 0);
-                    $statusCls = op_status_class($totalCount, $totalSoll);
+                    $totalCount = (int)$row['total_count'];
+                    $totalSoll = (int)$row['total_soll'];
+                    $zeroSub = (int)$row['zero_sub'];
+                    $statusCls = $row['status'] !== '' ? $row['status'] : op_status_class($totalCount, $totalSoll);
+                    $pct = ($totalSoll > 0) ? (int)round(($totalCount / $totalSoll) * 100) : 100;
+                    $cellTitle = ($totalCount > 0 && $zeroSub > 0)
+                        ? ($totalCount . ' / ' . $totalSoll . ' (' . $pct . ' %) – ' . $zeroSub . ' Teilbereich(e) noch bei 0 (Details prüfen)')
+                        : ($totalCount . ' / ' . $totalSoll . ' (' . $pct . ' %)');
 
                     echo '<tr>';
                     echo '<td class="op-wrap-cell text-start">'
                         . '<a href="index.php?cont=OpDetails&id=' . $regId . '&Op=' . rawurlencode($bez) . '">'
                         . e($bez) . '</a></td>';
-                    echo '<td class="text-end text-nowrap ' . e($statusCls) . '">'
+                    echo '<td class="text-end text-nowrap ' . e($statusCls) . '" title="' . e($cellTitle) . '">'
                         . $totalCount . ' / ' . $totalSoll . '</td>';
                     if ($isAdmin) {
                         echo '<td class="text-end text-nowrap no-print"></td>';

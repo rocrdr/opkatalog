@@ -160,6 +160,8 @@ if (secure_lesen('ok')) {
         }
 
         $sums = [];
+        $statuses = [];
+        $zeroCounts = [];
         $valSql = "SELECT ao.idAssistent,
                           o.idregion,
                           o.idoperation,
@@ -181,11 +183,21 @@ if (secure_lesen('ok')) {
                 $aid = (int)$vr['idAssistent'];
                 $rid = (int)$vr['idregion'];
                 $cnt = (int)($vr['count'] ?? 0);
+                $fa = (int)($vr['countFA'] ?? 0);
 
                 if (!isset($sums[$aid][$rid])) {
                     $sums[$aid][$rid] = 0;
                 }
+                if (!isset($zeroCounts[$aid][$rid])) {
+                    $zeroCounts[$aid][$rid] = 0;
+                }
                 $sums[$aid][$rid] += $cnt;
+                if ($cnt <= 0) {
+                    $zeroCounts[$aid][$rid]++;
+                }
+
+                $opStatus = op_status_class($cnt, $fa);
+                $statuses[$aid][$rid] = op_status_worst($statuses[$aid][$rid] ?? '', $opStatus);
             }
         }
 
@@ -219,7 +231,7 @@ if (secure_lesen('ok')) {
             <span class="op-legend-badge status-green">Soll erreicht (100 %)</span>
             <span class="op-legend-badge status-yellow">In Arbeit (&ge; 50 %)</span>
             <span class="op-legend-badge status-orange">Begonnen (&lt; 50 %)</span>
-            <span class="op-legend-badge status-red">Noch offen (0)</span>
+            <span class="op-legend-badge status-red">Noch offen (Teilbereich = 0)</span>
         </div>
 
         <div class="table-responsive op-table-wrap">
@@ -283,11 +295,15 @@ if (secure_lesen('ok')) {
                             $rid = (int)$reg['idregion'];
                             $regSoll = (int)($reg['countFA'] ?? 0);
                             $val = (int)($sums[$assId][$rid] ?? 0);
-                            $statusCls = op_status_class($val, $regSoll);
+                            $zeroSub = (int)($zeroCounts[$assId][$rid] ?? 0);
+                            $statusCls = $statuses[$assId][$rid] ?? 'status-red';
                             $pct = ($regSoll > 0) ? (int)round(($val / $regSoll) * 100) : 100;
+                            $cellTitle = ($val > 0 && $zeroSub > 0)
+                                ? ($val . ' / ' . $regSoll . ' (' . $pct . ' %) – ' . $zeroSub . ' Teilbereich(e) noch bei 0 (Details prüfen)')
+                                : ($val . ' / ' . $regSoll . ' (' . $pct . ' %)');
                             ?>
                             <td class="<?php echo e($statusCls); ?>"
-                                title="<?php echo e($val . ' / ' . $regSoll . ' (' . $pct . ' %)'); ?>"><?php echo $val; ?></td>
+                                title="<?php echo e($cellTitle); ?>"><?php echo $val; ?></td>
                         <?php endforeach; ?>
 
                         <td><?php echo e($doc['aktualisiert_fmt'] ?? ''); ?></td>
