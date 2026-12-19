@@ -61,7 +61,7 @@ declare(strict_types=1);
                         <a class="nav-link" href="index.php?cont=login_ach">Visceralchirurgie</a>
                     </li>
                     <li class="nav-item <?php echo e($active['anae']); ?>">
-                        <a class="nav-link" href="index.php?cont=login_anae">Anästhesiologie (Demo)</a>
+                        <a class="nav-link" href="index.php?cont=login_anae">Anästhesiologie</a>
                     </li>
                 </ul>
             </div>
