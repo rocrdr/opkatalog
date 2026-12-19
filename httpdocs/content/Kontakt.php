@@ -38,6 +38,14 @@ function content_map(): void
                         </a>
                     </td>
                 </tr>
+                <tr>
+                    <th scope="row" class="ps-0">GitHub:</th>
+                    <td>
+                        <a href="https://github.com/rocrdr/opkatalog" target="_blank" rel="noopener noreferrer">
+                            Quellcode auf GitHub anzeigen
+                        </a>
+                    </td>
+                </tr>
                 </tbody>
             </table>
         </div>
