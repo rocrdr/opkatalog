@@ -28,7 +28,9 @@ declare(strict_types=1);
     <meta name="twitter:title" content="<?php echo e($titel); ?>">
     <meta name="twitter:description" content="<?php echo e($metaDescription); ?>">
     <meta name="twitter:image" content="https://opkatalog.de/pictures/Cardiac_operating_room8.jpg">
-    <link rel="icon" href="favicon.ico">
+    <link rel="icon" href="favicon.ico?v=2" sizes="any">
+    <link rel="icon" type="image/png" sizes="48x48" href="pictures/favicon-48x48.png?v=2">
+    <link rel="apple-touch-icon" sizes="180x180" href="pictures/apple-touch-icon.png?v=2">
     <title><?php echo e($titel); ?></title>
     <link href="css/bootstrap.min.css" rel="stylesheet">
     <link href="css/my.css" rel="stylesheet">
